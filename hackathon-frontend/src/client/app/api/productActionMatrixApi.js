@@ -29,6 +29,13 @@ export const productActionMatrixApi = apiSlice.injectEndpoints({
             }),
             invalidatesTags: ['ProductActionMatrix'],
         }),
+        uploadProductActionMatrixEvidence: builder.mutation({
+            query: (body) => ({
+                url: '/pypcs/product-action-matrix/evidence',
+                method: 'POST',
+                body,
+            }),
+        }),
     }),
 });
 
@@ -37,4 +44,5 @@ export const {
     useGetProductActionMatrixPageQuery,
     useGetProductActionMatrixRowQuery,
     useUpdateProductActionMatrixRowMutation,
+    useUploadProductActionMatrixEvidenceMutation,
 } = productActionMatrixApi;

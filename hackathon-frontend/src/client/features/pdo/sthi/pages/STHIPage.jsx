@@ -136,7 +136,7 @@ function STHIPage() {
                                                             <PopoverTrigger
                                                                 asChild
                                                             >
-                                                                <button className="inline-flex items-center justify-center size-4 rounded-full bg-muted text-muted-foreground text-[10px] font-bold leading-none hover:bg-accent cursor-pointer">
+                                                                <button className="inline-flex items-center justify-center size-4 rounded-full bg-muted text-muted-foreground text-[0.625rem] font-bold leading-none hover:bg-accent cursor-pointer">
                                                                     ?
                                                                 </button>
                                                             </PopoverTrigger>

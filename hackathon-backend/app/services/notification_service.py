@@ -1,4 +1,9 @@
-"""Email notifications to PdO owners and product groups when a PYPCS matrix submission becomes final."""
+"""Email notifications for PYPCS matrix submissions and account requests.
+
+A final submission sends one group email addressed to every PdO owner and product-group
+address, with QUALITY_MATRIX_MAIL_BCC always BCC'd. A waiting-for-ME submission sends each
+PdO owner their own per-module email. An account request alerts every active admin.
+"""
 
 import argparse
 import html
@@ -7,15 +12,17 @@ import re
 import smtplib
 import ssl
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from email.message import EmailMessage
 from urllib.parse import quote
 
 from fastapi import HTTPException
 
-from app.auth import validate_email
+from app.auth import ROLE_ADMIN, normalize_role, validate_email
 from app.config import (
     is_allowed_email_domain,
+    QUALITY_MATRIX_MAIL_BCC,
+    QUALITY_MATRIX_MAIL_CC,
     QUALITY_MATRIX_MAIL_FROM,
     QUALITY_MATRIX_MAIL_TRANSPORT,
     QUALITY_MATRIX_PUBLIC_URL,
@@ -114,7 +121,40 @@ def _resolve_sender(submitter_email: str) -> tuple[str, str]:
     return QUALITY_MATRIX_MAIL_FROM, valid
 
 
-def build_final_submission_messages(
+def _configured_addresses(
+    values: Iterable[str], exclude: Iterable[str], kind: str
+) -> list[str]:
+    """Validated, allowed addresses from config, de-duplicated and free of any existing recipient."""
+    existing = {address.casefold() for address in exclude}
+    addresses: list[str] = []
+    for raw in values:
+        email = _recipient_address(raw)
+        if not email:
+            logger.warning(
+                "Skipping %s address %r: invalid or domain is not in "
+                "QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS.",
+                kind,
+                raw,
+            )
+            continue
+        if email.casefold() in existing:
+            continue
+        existing.add(email.casefold())
+        addresses.append(email)
+    return addresses
+
+
+def collect_bcc_addresses(exclude: Iterable[str] = ()) -> list[str]:
+    """Validated BCC addresses from config, dropping ones already used as To/Cc and not allowed domains."""
+    return _configured_addresses(QUALITY_MATRIX_MAIL_BCC, exclude, "BCC")
+
+
+def collect_cc_addresses(exclude: Iterable[str] = ()) -> list[str]:
+    """Validated Cc addresses from config (the ICMPCS working group), minus any existing recipient."""
+    return _configured_addresses(QUALITY_MATRIX_MAIL_CC, exclude, "Cc")
+
+
+def build_final_submission_message(
     *,
     recipients: dict[str, tuple[str, list[str]]],
     product_name: str,
@@ -122,10 +162,22 @@ def build_final_submission_messages(
     submitter_username: str,
     submitter_display_name: str,
     submitter_email: str,
-) -> list[tuple[str, EmailMessage]]:
+    is_revision: bool = False,
+) -> EmailMessage | None:
+    """One group message addressed to every recipient, with the configured Cc/BCCs. None when no recipients."""
+    to_addresses = [display for display, _module_groups in recipients.values()]
+    if not to_addresses:
+        return None
     sender, submitter_email = _resolve_sender(submitter_email)
+    # A re-submission of an already final product announces itself as an update.
+    heading = "New Product Information Update" if is_revision else "New Product Final Submission"
+    submitted_clause = (
+        "has been finalized and submitted again at:"
+        if is_revision
+        else "has been finalized and submitted at:"
+    )
     subject = " ".join(
-        f"New Product Final Submission \u2013 {product_name} ({prodgroup3}) for ICMPCS Set up and Quality Matrix review".split()
+        f"{heading} \u2013 {product_name} ({prodgroup3}) for ICMPCS Set up and Quality Matrix review".split()
     )
     submitted_url = f"{QUALITY_MATRIX_PUBLIC_URL}/"
     matrix_url = f"{QUALITY_MATRIX_PUBLIC_URL}/quality-product-matrix"
@@ -133,8 +185,8 @@ def build_final_submission_messages(
         [
             "Hi Team,",
             "",
-            f"The Product Info for {product_name} (ProdGroup3: {prodgroup3}) has been finalized "
-            f"and submitted at: {submitted_url}",
+            f"The Product Info for {product_name} (ProdGroup3: {prodgroup3}) {submitted_clause} "
+            f"{submitted_url}",
             "",
             "Please:",
             "",
@@ -147,7 +199,7 @@ def build_final_submission_messages(
     html_body = (
         "<p>Hi Team,</p>"
         f"<p>The Product Info for {html.escape(product_name)} "
-        f"(ProdGroup3: {html.escape(prodgroup3)}) has been finalized and submitted at: "
+        f"(ProdGroup3: {html.escape(prodgroup3)}) {html.escape(submitted_clause)} "
         f'<a href="{html.escape(submitted_url, quote=True)}">{html.escape(submitted_url)}</a></p>'
         "<p>Please:</p>"
         "<ol>"
@@ -157,25 +209,47 @@ def build_final_submission_messages(
         "</ol>"
         "<p>Thank you.</p>"
     )
-    messages = []
-    for email_address, _module_groups in recipients.values():
-        message = EmailMessage()
-        message["Subject"] = subject
-        message["From"] = sender
-        message["To"] = email_address
-        if submitter_email:
-            message["Reply-To"] = submitter_email
-        message.set_content(text_body)
-        message.add_alternative(html_body, subtype="html")
-        messages.append((email_address, message))
-    return messages
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = sender
+    message["To"] = ", ".join(to_addresses)
+    cc_addresses = collect_cc_addresses(exclude=to_addresses)
+    if cc_addresses:
+        message["Cc"] = ", ".join(cc_addresses)
+    bcc_addresses = collect_bcc_addresses(exclude=[*to_addresses, *cc_addresses])
+    if bcc_addresses:
+        message["Bcc"] = ", ".join(bcc_addresses)
+    if submitter_email:
+        message["Reply-To"] = submitter_email
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    return message
 
 
-def _log_mail(recipient: str, message: EmailMessage) -> str:
+def _header_addresses(message: EmailMessage, header: str) -> list[str]:
+    addresses: list[str] = []
+    for raw in message.get_all(header, []):
+        addresses.extend(part.strip() for part in str(raw).split(",") if part.strip())
+    return addresses
+
+
+def _message_recipients(message: EmailMessage) -> list[str]:
+    """Envelope recipients (To + Cc + Bcc), de-duplicated and order-preserving."""
+    recipients: list[str] = []
+    for header in ("To", "Cc", "Bcc"):
+        for address in _header_addresses(message, header):
+            if address not in recipients:
+                recipients.append(address)
+    return recipients
+
+
+def _log_mail(message: EmailMessage) -> str:
     body = message.get_body(preferencelist=("plain",)).get_content()
     logger.warning(
-        "Quality Matrix mail (log mode, not sent)\nTo: %s\nFrom: %s\nSubject: %s\n\n%s",
-        recipient,
+        "Quality Matrix mail (log mode, not sent)\nTo: %s\nCc: %s\nBcc: %s\nFrom: %s\nSubject: %s\n\n%s",
+        message["To"],
+        message["Cc"] or "",
+        message["Bcc"] or "",
         message["From"],
         message["Subject"],
         body,
@@ -183,7 +257,7 @@ def _log_mail(recipient: str, message: EmailMessage) -> str:
     return "log"
 
 
-def _deliver_outlook(recipient: str, message: EmailMessage) -> str:
+def _deliver_outlook(message: EmailMessage) -> str:
     try:
         import pythoncom
         from win32com import client as win32_client
@@ -192,13 +266,19 @@ def _deliver_outlook(recipient: str, message: EmailMessage) -> str:
             "Outlook mail transport needs pywin32 and desktop Outlook; install pywin32 or set "
             "QUALITY_MATRIX_MAIL_TRANSPORT=log. Logging this mail instead of sending it."
         )
-        return _log_mail(recipient, message)
+        return _log_mail(message)
     # BackgroundTasks run in a worker thread, which needs COM initialized per thread.
     pythoncom.CoInitialize()
     try:
         outlook = win32_client.Dispatch("Outlook.Application")
         mail = outlook.CreateItem(0)
-        mail.To = recipient
+        mail.To = "; ".join(_header_addresses(message, "To"))
+        cc_addresses = _header_addresses(message, "Cc")
+        if cc_addresses:
+            mail.CC = "; ".join(cc_addresses)
+        bcc_addresses = _header_addresses(message, "Bcc")
+        if bcc_addresses:
+            mail.BCC = "; ".join(bcc_addresses)
         mail.Subject = message["Subject"]
         mail.HTMLBody = message.get_body(preferencelist=("html",)).get_content()
         reply_to = message["Reply-To"]
@@ -210,7 +290,7 @@ def _deliver_outlook(recipient: str, message: EmailMessage) -> str:
     return "outlook"
 
 
-def _deliver_smtp(recipient: str, message: EmailMessage) -> str:
+def _deliver_smtp(message: EmailMessage) -> str:
     with smtplib.SMTP(
         QUALITY_MATRIX_SMTP_HOST, QUALITY_MATRIX_SMTP_PORT, timeout=SMTP_TIMEOUT_SECONDS
     ) as smtp:
@@ -218,17 +298,17 @@ def _deliver_smtp(recipient: str, message: EmailMessage) -> str:
             smtp.starttls(context=ssl.create_default_context())
         if QUALITY_MATRIX_SMTP_USERNAME:
             smtp.login(QUALITY_MATRIX_SMTP_USERNAME, QUALITY_MATRIX_SMTP_PASSWORD)
-        smtp.send_message(message, to_addrs=[recipient])
+        smtp.send_message(message, to_addrs=_message_recipients(message))
     return "smtp"
 
 
-def _deliver(recipient: str, message: EmailMessage) -> str:
+def _deliver(message: EmailMessage) -> str:
     """Send one message via the configured transport and return the transport used."""
     if QUALITY_MATRIX_MAIL_TRANSPORT == "outlook":
-        return _deliver_outlook(recipient, message)
+        return _deliver_outlook(message)
     if QUALITY_MATRIX_MAIL_TRANSPORT == "smtp" and QUALITY_MATRIX_SMTP_HOST:
-        return _deliver_smtp(recipient, message)
-    return _log_mail(recipient, message)
+        return _deliver_smtp(message)
+    return _log_mail(message)
 
 
 def notify_final_submission(
@@ -241,38 +321,47 @@ def notify_final_submission(
     submitter_username: str,
     submitter_display_name: str,
     submitter_email: str,
+    is_revision: bool = False,
 ) -> None:
     """Background-task entry point; logs and swallows every failure."""
     try:
         recipients = collect_notification_recipients(cells, selected_modules)
-        messages = build_final_submission_messages(
+        message = build_final_submission_message(
             recipients=recipients,
             product_name=product_name,
             prodgroup3=prodgroup3,
             submitter_username=submitter_username,
             submitter_display_name=submitter_display_name,
             submitter_email=submitter_email,
+            is_revision=is_revision,
         )
     except Exception:
         logger.exception("Could not build final-submission notifications for %s.", submission_id)
         return
+    if message is None:
+        logger.warning(
+            "Final-submission notification for %s: no valid PdO owner or product group emails.",
+            submission_id,
+        )
+        return
     logger.info(
         "Final-submission notification for %s: %d recipient(s) via %s",
         submission_id,
-        len(messages),
+        len(_message_recipients(message)),
         QUALITY_MATRIX_MAIL_TRANSPORT,
     )
-    if not messages:
-        logger.warning("Final-submission notification for %s: no valid PdO owner or product group emails.", submission_id)
+    try:
+        transport = _deliver(message)
+    except Exception:
+        logger.exception("Failed to send final-submission notification for %s.", submission_id)
         return
-    for recipient, message in messages:
-        try:
-            transport = _deliver(recipient, message)
-        except Exception:
-            logger.exception("Failed to send final-submission notification for %s.", submission_id)
-            continue
-        if transport != "log":
-            logger.info("Sent final-submission notification for %s to %s via %s.", submission_id, recipient, transport)
+    if transport != "log":
+        logger.info(
+            "Sent final-submission notification for %s to %s via %s.",
+            submission_id,
+            message["To"],
+            transport,
+        )
 
 
 def collect_pdo_owner_modules(
@@ -408,12 +497,141 @@ def notify_waiting_me_submission(
     )
     for recipient, message in messages:
         try:
-            transport = _deliver(recipient, message)
+            transport = _deliver(message)
         except Exception:
             logger.exception("Failed to send waiting-for-ME notification for %s.", submission_id)
             continue
         if transport != "log":
             logger.info("Sent waiting-for-ME notification for %s to %s via %s.", submission_id, recipient, transport)
+
+
+
+ACCOUNT_REQUEST_SIGNATURE = "Quality Matrix account request"
+
+
+def collect_admin_addresses(users: Iterable[Mapping[str, str]]) -> list[str]:
+    """Emails of every active admin, in file order and de-duplicated.
+
+    An admin with no email, or a domain outside QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS, is
+    skipped with a warning so a single unusable row never blocks the notification.
+    """
+    admins: list[str] = []
+    seen: set[str] = set()
+    for row in users:
+        if normalize_role(row.get("role", "")) != ROLE_ADMIN:
+            continue
+        if value_to_str(row.get("status", "")).strip().casefold() != "active":
+            continue
+        email = _recipient_address(value_to_str(row.get("email", "")))
+        if not email:
+            logger.warning(
+                "Admin %s has no usable email; skipping it for account-request notices.",
+                value_to_str(row.get("username", "")),
+            )
+            continue
+        if email.casefold() in seen:
+            continue
+        seen.add(email.casefold())
+        admins.append(email)
+    return admins
+
+
+def build_account_request_message(
+    *,
+    admins: list[str],
+    username: str,
+    display_name: str,
+    requester_email: str,
+    requested_at: str,
+) -> EmailMessage | None:
+    """One alert addressed to every admin, with the requester as Reply-To. None when no admins."""
+    if not admins:
+        return None
+    sender, reply_to = _resolve_sender(requester_email)
+    subject = f"{ACCOUNT_REQUEST_SIGNATURE} \u2013 {display_name} ({username})"
+    review_url = f"{QUALITY_MATRIX_PUBLIC_URL}/admin/users"
+    email_line = requester_email or "not provided"
+    text_body = "\n".join(
+        [
+            "Hi Admin,",
+            "",
+            f"{display_name} ({username}) has requested a Quality Matrix account.",
+            "",
+            f"Email: {email_line}",
+            f"Requested at: {requested_at}",
+            "",
+            f"Review pending accounts at: {review_url}",
+            "",
+            "Thank you.",
+        ]
+    ) + "\n"
+    html_body = (
+        "<p>Hi Admin,</p>"
+        f"<p>{html.escape(display_name)} ({html.escape(username)}) has requested a "
+        "Quality Matrix account.</p>"
+        "<ul>"
+        f"<li>Email: {html.escape(email_line)}</li>"
+        f"<li>Requested at: {html.escape(requested_at)}</li>"
+        "</ul>"
+        f'<p>Review pending accounts at: <a href="{html.escape(review_url, quote=True)}">'
+        f"{html.escape(review_url)}</a></p>"
+        "<p>Thank you.</p>"
+    )
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = sender
+    message["To"] = ", ".join(admins)
+    if reply_to:
+        message["Reply-To"] = reply_to
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    return message
+
+
+def notify_account_request(
+    *,
+    users: Iterable[Mapping[str, str]],
+    username: str,
+    display_name: str,
+    requester_email: str,
+    requested_at: str,
+) -> None:
+    """Background-task entry point: alerts every active admin. Never raises."""
+    try:
+        admins = collect_admin_addresses(users)
+        message = build_account_request_message(
+            admins=admins,
+            username=username,
+            display_name=display_name,
+            requester_email=requester_email,
+            requested_at=requested_at,
+        )
+    except Exception:
+        logger.exception("Could not build the account-request notification for %s.", username)
+        return
+    if message is None:
+        logger.warning(
+            "Account-request notification for %s: no active admin with a usable email.", username
+        )
+        return
+    logger.info(
+        "Account-request notification for %s: %d admin recipient(s) via %s",
+        username,
+        len(admins),
+        QUALITY_MATRIX_MAIL_TRANSPORT,
+    )
+    try:
+        transport = _deliver(message)
+    except Exception:
+        logger.exception("Failed to send the account-request notification for %s.", username)
+        return
+    if transport != "log":
+        logger.info(
+            "Sent account-request notification for %s to %s via %s.",
+            username,
+            message["To"],
+            transport,
+        )
 
 
 def _send_test(recipient: str) -> int:
@@ -426,7 +644,7 @@ def _send_test(recipient: str) -> int:
     print(f"Transport: {QUALITY_MATRIX_MAIL_TRANSPORT}")
     print(f"SMTP host:port: {host}")
     try:
-        transport = _deliver(recipient, message)
+        transport = _deliver(message)
     except Exception as exc:
         print(f"Result: FAILED to send to {recipient}: {type(exc).__name__}: {exc}")
         return 1

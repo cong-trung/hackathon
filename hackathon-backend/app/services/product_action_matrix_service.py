@@ -7,14 +7,16 @@ import re
 import threading
 from collections import defaultdict
 from datetime import datetime, timezone
-from typing import Any
+from pathlib import Path
+from typing import Any, Mapping
 
 from fastapi import HTTPException
 
-from app.config import DATA_DIR
+from app.config import DATA_DIR, EVIDENCE_DIR
 from app.io.csv_excel import value_to_str
 from app.io.concurrency import locked_files, record_version
 from app.io.generic_csv import read_generic_csv, write_rows_to_csv, safe_int, split_options
+from app.io.table_filters import split_filter_terms
 from app.services.pypcs_service import (
     PYPCS_ACTION_ITEMS_FILE,
     PYPCS_MODULES_FILE,
@@ -39,20 +41,36 @@ PRODUCT_ATTRIBUTES = [
     "hdmx_ap_pan",
 ]
 ATTRIBUTE_QUESTION_IDS = PRODUCT_ATTRIBUTES + ["product_name", "prodgroup3"]
-DECISION_FIELDS = ["status", "decision_state", "comment", "updated_by", "updated_at"]
-PRODUCT_ACTION_DECISION_HEADERS = [
-    "product_key",
-    "module_group",
-    "action_nbr",
-    "status",
-    "decision_state",
-    "comment",
-    "updated_by",
-    "updated_at",
+
+# Product-type dimensions (View 2 action applicability fields) the check layer uses to decide
+# whether an action applies to a product at all. Kept to these two on purpose: their
+# vocabularies are controlled (BGA/LGA..., Bare die/Lidded) whereas e.g. segment mixes
+# "Mobile" with "Client mobile" and would produce false non-applicables.
+PRODUCT_TYPE_FIELDS = ("package", "bare_die_lid")
+PRODUCT_TYPE_LABELS = {"package": "package", "bare_die_lid": "bare die / lid"}
+# Applicability values that leave an action open rather than restricting it.
+OPEN_APPLICABILITY_VALUES = frozenset({"all", "multiple", "n/a"})
+DECISION_FIELDS = ["status", "decision_state", "comment", "evidence", "updated_by", "updated_at"]
+DECISION_STATUSES = ("Yes", "Pending", "NoGo", "NA")
+# Decisions saved before the Yes/Pending/No Go rename (see the legacy status legend).
+LEGACY_STATUS_MAP = {
+    "Y": "Yes",
+    "N": "Pending",
+    "NA": "NA",
+    "N-Reviewed": "NoGo",
+    "N-reviewed": "NoGo",
+}
+PRODUCT_ACTION_DECISION_KEY_HEADERS = ["product_key", "module_group", "action_nbr"]
+PRODUCT_ACTION_DECISION_LABEL_HEADERS = [
     "product_name",
     "prodgroup3",
     "event_id",
     "actionable_item",
+]
+PRODUCT_ACTION_DECISION_HEADERS = [
+    *PRODUCT_ACTION_DECISION_KEY_HEADERS,
+    *DECISION_FIELDS,
+    *PRODUCT_ACTION_DECISION_LABEL_HEADERS,
 ]
 PRODUCT_ACTION_MATRIX_HEADERS = [
     "product_key",
@@ -129,6 +147,61 @@ def _pipe_values(value: Any) -> list[str]:
     return [part.strip() for part in text.split("|") if part.strip()]
 
 
+def _constraining_values(values: list[str]) -> list[str]:
+    """Applicability values that actually restrict an action (All / NA / Multiple / blank do not)."""
+    folded = [value.casefold() for value in values]
+    if not folded or any(value in OPEN_APPLICABILITY_VALUES for value in folded):
+        return []
+    if all(value == "na" for value in folded):
+        return []
+    return values
+
+
+def _value_matches(have: str, want: str) -> bool:
+    """True when a product value satisfies an action value.
+
+    Word matching (not just equality) keeps free-text product answers such as
+    "LGA/ BGA" or "LGA (for AHMT, Class) and BGA (for fuse, EQA)" usable. It can only
+    ever over-match, which leaves a cell Pending instead of wrongly forcing NA.
+    """
+    if have.casefold() == want.casefold():
+        return True
+    return re.search(rf"\b{re.escape(want)}\b", have, re.IGNORECASE) is not None
+
+
+def product_type_verdict(
+    attributes: Mapping[str, Any], action: Mapping[str, Any]
+) -> tuple[str, str]:
+    """Check layer: does this action apply to a product of this type?
+
+    Returns (verdict, reason) with verdict "na" the moment a product-type field rules the
+    action out, "applies" when at least one field matched and none contradicted, and
+    "unknown" when the action is open on every field or the product does not state a value.
+    """
+    verdict = "unknown"
+    reasons: list[str] = []
+    for field in PRODUCT_TYPE_FIELDS:
+        wanted = _constraining_values(_pipe_values(action.get(field, "")))
+        if not wanted:
+            continue
+        have = [
+            value
+            for value in _pipe_values(attributes.get(field, ""))
+            if value.casefold() not in OPEN_APPLICABILITY_VALUES | {"na"}
+        ]
+        if not have:
+            continue
+        label = PRODUCT_TYPE_LABELS[field]
+        matched = next(
+            (value for value in have if any(_value_matches(value, want) for want in wanted)), ""
+        )
+        if not matched:
+            return "na", f"{label} {'|'.join(have)} not in {'|'.join(wanted)}"
+        verdict = "applies"
+        reasons.append(f"{label} {'|'.join(have)} in {'|'.join(wanted)}")
+    return verdict, "; ".join(reasons)
+
+
 def _dedupe(values: list[str]) -> list[str]:
     return list(dict.fromkeys(values))
 
@@ -145,6 +218,7 @@ def _action_modules(action: dict[str, str]) -> list[str]:
 
 def _decision_values(row: dict[str, str]) -> dict[str, str]:
     decision = {field: value_to_str(row.get(field, "")) for field in DECISION_FIELDS}
+    decision["status"] = LEGACY_STATUS_MAP.get(decision["status"], decision["status"])
     if not decision["decision_state"] and any(
         decision[field] for field in DECISION_FIELDS if field != "decision_state"
     ):
@@ -326,35 +400,11 @@ def _module_group_build(actions: list[dict[str, str]]) -> tuple[
             for action in actions:
                 if module_group not in _action_modules(action):
                     continue
-                action_packages = _pipe_values(action.get("package", ""))
-                action_package_text = "|".join(action_packages)
-                suggestion_status = ""
-                suggestion_comment = ""
-                product_packages = _pipe_values(attributes["package"])
-                if (
-                    product_packages
-                    and action_packages
-                    and not any(item.casefold() == "all" for item in action_packages)
-                    and not all(item.casefold() == "na" for item in action_packages)
-                ):
-                    matched_package = next(
-                        (
-                            product_package
-                            for product_package in product_packages
-                            if any(
-                                product_package.casefold() == action_package.casefold()
-                                for action_package in action_packages
-                            )
-                        ),
-                        "",
-                    )
-                    suggestion_status = "Y" if matched_package else "NA"
-                    package_for_comment = matched_package or "|".join(product_packages)
-                    relation = "in" if matched_package else "not in"
-                    suggestion_comment = (
-                        f"Auto: package {package_for_comment} {relation} "
-                        f"{action_package_text}"
-                    )
+                action_package_text = "|".join(_pipe_values(action.get("package", "")))
+                # Check layer: the product type decides whether the action applies at all.
+                verdict, verdict_reason = product_type_verdict(attributes, action)
+                suggestion_status = {"na": "NA", "applies": "Y"}.get(verdict, "")
+                suggestion_comment = f"Auto: {verdict_reason}" if verdict_reason else ""
 
                 flat_row = {
                     "product_key": product_key,
@@ -472,12 +522,19 @@ def _api_row(rows: list[dict[str, str]]) -> dict[str, Any]:
     cells = {}
     for row in rows:
         decision = _decision_values(row)
+        suggested_status = value_to_str(row.get("suggested_status", ""))
+        not_applicable = suggested_status == "NA"
+        # The check layer fills NA for anything the product type rules out, unless a human
+        # already decided the cell (a saved decision always wins).
+        status = decision["status"] or ("NA" if not_applicable else "")
         cells[value_to_str(row.get("action_nbr", ""))] = {
-            "status": decision["status"],
+            "status": status,
             "comment": decision["comment"],
+            "evidence": _pipe_values(decision["evidence"]),
             "decision_state": decision["decision_state"],
-            "suggested_status": value_to_str(row.get("suggested_status", "")),
+            "suggested_status": suggested_status,
             "suggested_comment": value_to_str(row.get("suggested_comment", "")),
+            "not_applicable": not_applicable,
             "updated_by": value_to_str(row.get("updated_by", "")),
             "updated_at": value_to_str(row.get("updated_at", "")),
             "version": record_version(_decision_values(row)),
@@ -591,9 +648,13 @@ SUMMARY_ROW_FIELDS = (
     "segment",
     "fab_technology",
     "review_status",
+    "completion",
     "can_edit",
 )
-SUMMARY_CELL_FIELDS = ("status", "decision_state", "comment", "updated_by", "updated_at")
+SUMMARY_CELL_FIELDS = (
+    "status", "decision_state", "comment", "evidence", "updated_by", "updated_at",
+    "not_applicable",
+)
 
 
 def summarize_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -601,7 +662,10 @@ def summarize_row(row: dict[str, Any]) -> dict[str, Any]:
     summary = {field: row[field] for field in SUMMARY_ROW_FIELDS if field in row}
     cells = {}
     for nbr, cell in (row.get("cells") or {}).items():
-        slim = {field: cell.get(field, "") for field in SUMMARY_CELL_FIELDS}
+        slim = {
+            field: list(cell[field]) if isinstance(cell.get(field), list) else cell.get(field, "")
+            for field in SUMMARY_CELL_FIELDS
+        }
         if len(slim["comment"]) > SUMMARY_COMMENT_MAX:
             slim["comment"] = slim["comment"][:SUMMARY_COMMENT_MAX]
             slim["comment_truncated"] = True
@@ -629,9 +693,209 @@ def review_status(row: dict[str, Any], actions: list[dict[str, Any]]) -> str:
     return "reviewed"
 
 
+def completion_stats(row: dict[str, Any], actions: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-row progress: (Yes + No Go) / (applicable actions - NA)."""
+    group = str(row.get("module_group") or "").lower()
+    applicable = [
+        action
+        for action in actions
+        if any(str(module).lower() == group for module in action.get("modules") or [])
+    ]
+    cells = row.get("cells") or {}
+    statuses = [
+        (cells.get(str(action["nbr"])) or {}).get("status", "") for action in applicable
+    ]
+    na = sum(1 for status in statuses if status == "NA")
+    total = len(statuses) - na
+    yes = sum(1 for status in statuses if status == "Yes")
+    decided = yes + sum(1 for status in statuses if status == "NoGo")
+    return {
+        "pct": round(100 * decided / total) if total else None,
+        "yes": yes,
+        "decided": decided,
+        "applicable": total,
+        "na": na,
+    }
+
+
+def overall_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Tab-level rates from per-row completion stats."""
+    total = yes = decided = 0
+    for row in rows:
+        stats = row.get("completion") or {}
+        total += stats.get("applicable") or 0
+        yes += stats.get("yes") or 0
+        decided += stats.get("decided") or 0
+    return {
+        "completion_pct": round(100 * decided / total) if total else None,
+        "proliferation_pct": round(100 * yes / total) if total else None,
+        "decided": decided,
+        "yes": yes,
+        "applicable": total,
+    }
+
+
+def action_stats(rows: list[dict[str, Any]], actions: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Per-action rates for the tab, keyed by action nbr.
+
+    Proliferation = Yes / (products the action applies to - NA); completion also counts
+    No Go as decided. Rows whose module group the action does not cover are skipped, and
+    a cell with no saved decision counts as Pending (so it stays in the denominator).
+    """
+    stats: dict[str, dict[str, Any]] = {}
+    for action in actions:
+        nbr = str(action["nbr"])
+        modules = {str(module).casefold() for module in action.get("modules") or []}
+        yes = decided = na = checked = 0
+        for row in rows:
+            if str(row.get("module_group") or "").casefold() not in modules:
+                continue
+            checked += 1
+            status = ((row.get("cells") or {}).get(nbr) or {}).get("status") or ""
+            if status == "NA":
+                na += 1
+            elif status == "Yes":
+                yes += 1
+                decided += 1
+            elif status == "NoGo":
+                decided += 1
+        applicable = checked - na
+        stats[nbr] = {
+            "yes": yes,
+            "decided": decided,
+            "na": na,
+            "checked": checked,
+            "applicable": applicable,
+            "proliferation_pct": round(100 * yes / applicable) if applicable else None,
+            "completion_pct": round(100 * decided / applicable) if applicable else None,
+        }
+    return stats
+
+
 def _natural_key(value: Any) -> list[tuple[int, Any]]:
     parts = re.split(r"(\d+)", str(value if value is not None else "").casefold())
     return [(0, int(part)) if part.isdigit() else (1, part) for part in parts if part != ""]
+
+
+MATRIX_TEXT_FILTER_FIELDS = frozenset(
+    {
+        "product_name",
+        "prodgroup3",
+        "package",
+        "bare_die_lid",
+        "foveros",
+        "segment",
+        "fab_technology",
+        "xvi_tool_type",
+        "lts_ball",
+        "hdmx_ap_pan",
+    }
+)
+MATRIX_ACTION_FILTER_PATTERN = re.compile(r"action-\d+")
+ACTION_STATUS_FILTER_ALIASES = {
+    "yes": "Yes",
+    "pending": "Pending",
+    "nogo": "NoGo",
+    "no go": "NoGo",
+    "no-go": "NoGo",
+    "no go with approval": "NoGo",
+    "na": "NA",
+}
+
+
+def _completion_compare(pct: float, term: str) -> bool:
+    match = re.fullmatch(r"(<=|>=|<|>|=)?\s*(\d{1,3}(?:\.\d+)?)", term)
+    if not match:
+        raise HTTPException(
+            status_code=422,
+            detail={"field": "f__completion", "message": "Use a number such as <100 or =100."},
+        )
+    op = match.group(1) or "="
+    bound = float(match.group(2))
+    if op == "<":
+        return pct < bound
+    if op == "<=":
+        return pct <= bound
+    if op == ">":
+        return pct > bound
+    if op == ">=":
+        return pct >= bound
+    return pct == bound
+
+
+def _action_status_terms(raw: str, column: str) -> set[str]:
+    statuses: set[str] = set()
+    for term in split_filter_terms(raw):
+        normalized = ACTION_STATUS_FILTER_ALIASES.get(term.replace("_", " "))
+        if normalized is None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "field": f"f__{column}",
+                    "message": "Use Yes, Pending, NoGo or NA.",
+                },
+            )
+        statuses.add(normalized)
+    return statuses
+
+
+def _validate_matrix_filters(filters: dict[str, str], actions: list[dict[str, Any]]) -> None:
+    action_nbrs = {str(action["nbr"]) for action in actions}
+    for column, raw in filters.items():
+        if column == "completion":
+            for term in split_filter_terms(raw):
+                if not re.fullmatch(r"(<=|>=|<|>|=)?\s*\d{1,3}(?:\.\d+)?", term):
+                    raise HTTPException(
+                        status_code=422,
+                        detail={
+                            "field": "f__completion",
+                            "message": "Use a number such as <100 or =100.",
+                        },
+                    )
+        elif column.startswith("action-"):
+            nbr = column[len("action-"):]
+            if nbr not in action_nbrs:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "field": f"f__{column}",
+                        "message": "Action is not part of the matrix.",
+                    },
+                )
+            _action_status_terms(raw, column)
+
+
+def _row_matches_filters(
+    row: dict[str, Any], filters: dict[str, str], actions: list[dict[str, Any]]
+) -> bool:
+    for column, raw in filters.items():
+        if column in MATRIX_TEXT_FILTER_FIELDS:
+            value = value_to_str(row.get(column, "")).casefold()
+            if not any(term in value for term in split_filter_terms(raw)):
+                return False
+        elif column == "module_group":
+            value = value_to_str(row.get("module_group", "")).casefold()
+            if value not in set(split_filter_terms(raw)):
+                return False
+        elif column == "completion":
+            pct = (row.get("completion") or {}).get("pct")
+            if pct is None:
+                return False
+            if not any(_completion_compare(pct, term) for term in split_filter_terms(raw)):
+                return False
+        elif column.startswith("action-"):
+            nbr = column[len("action-"):]
+            action = next((item for item in actions if str(item["nbr"]) == nbr), None)
+            group = value_to_str(row.get("module_group", "")).casefold()
+            if action is None or group not in {
+                value_to_str(module).casefold() for module in action.get("modules") or []
+            }:
+                return False
+            cell = (row.get("cells") or {}).get(nbr) or {}
+            status = cell.get("status") or "Pending"
+            if status not in _action_status_terms(raw, column):
+                return False
+    return True
 
 
 def get_product_action_matrix_page(
@@ -639,6 +903,7 @@ def get_product_action_matrix_page(
     prodgroup3: str | None = None,
     q: str | None = None,
     needs_review: bool | None = None,
+    filters: dict[str, str] | None = None,
     sort: str | None = None,
     direction: str = "asc",
     limit: int = 50,
@@ -653,6 +918,9 @@ def get_product_action_matrix_page(
     rows = result["rows"]
     for row in rows:
         row["review_status"] = review_status(row, all_actions)
+        row["completion"] = completion_stats(row, all_actions)
+    overall = overall_stats(rows)
+    per_action = action_stats(rows, all_actions)
 
     term = (q or "").strip().casefold()
     if term:
@@ -670,19 +938,29 @@ def get_product_action_matrix_page(
         rows = [row for row in rows if matches(row)]
     if needs_review:
         rows = [row for row in rows if row["review_status"] != "reviewed"]
+    if filters:
+        _validate_matrix_filters(filters, all_actions)
+        rows = [row for row in rows if _row_matches_filters(row, filters, all_actions)]
 
     reverse = direction == "desc"
     if sort == "review_status":
         rows = sorted(
             rows, key=lambda row: REVIEW_STATUS_ORDER.index(row["review_status"]), reverse=reverse
         )
-    elif sort in {"product_name", "prodgroup3"}:
+    elif sort == "completion":
+        ordered = [row for row in rows if row["completion"]["pct"] is not None]
+        missing = [row for row in rows if row["completion"]["pct"] is None]
+        ordered.sort(key=lambda row: row["completion"]["pct"], reverse=reverse)
+        rows = ordered + missing
+    elif sort in {"product_name", "prodgroup3", "module_group"}:
         rows = sorted(rows, key=lambda row: _natural_key(row.get(sort, "")), reverse=reverse)
 
     canonical_group = canonical_module_group(group_filter) if group_filter is not None else None
     return {
         "module_group": canonical_group or ALL_MODULE_GROUPS_KEY,
         "actions": result["actions"],
+        "overall": overall,
+        "action_stats": per_action,
         "items": rows[offset : offset + limit],
         "total": len(rows),
         "limit": limit,
@@ -735,12 +1013,12 @@ def rebuild_product_action_matrix(
                     {
                         **{
                             header: value_to_str(row.get(header, ""))
-                            for header in PRODUCT_ACTION_DECISION_HEADERS[:3]
+                            for header in PRODUCT_ACTION_DECISION_KEY_HEADERS
                         },
                         **decision,
                         **{
                             header: value_to_str(row.get(header, ""))
-                            for header in PRODUCT_ACTION_DECISION_HEADERS[8:]
+                            for header in PRODUCT_ACTION_DECISION_LABEL_HEADERS
                         },
                     }
                 )
@@ -760,6 +1038,45 @@ def matrix_timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace(
         "+00:00", "Z"
     )
+
+
+_EVIDENCE_ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+MAX_EVIDENCE_FILES = 20
+
+
+def _evidence_folder_name(product_name: str, product_key: str) -> str:
+    base = value_to_str(product_name).strip() or value_to_str(product_key).strip()
+    cleaned = _EVIDENCE_ILLEGAL.sub("_", base).strip(" .")
+    return cleaned or "product"
+
+
+def store_evidence_file(
+    product_key: str,
+    product_name: str,
+    filename: str,
+    content: bytes,
+) -> dict[str, str]:
+    """Save one evidence file under the per-product folder on the evidence share."""
+    safe_name = _EVIDENCE_ILLEGAL.sub("_", Path(filename).name).strip(" .")
+    if not safe_name:
+        raise HTTPException(
+            status_code=422,
+            detail={"field": "filename", "message": "filename is required."},
+        )
+    folder = EVIDENCE_DIR / _evidence_folder_name(product_name, product_key)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / safe_name
+    stem, suffix = target.stem, target.suffix
+    counter = 2
+    while target.exists():
+        target = folder / f"{stem} ({counter}){suffix}"
+        counter += 1
+    target.write_bytes(content)
+    return {
+        "filename": target.name,
+        "folder": str(folder),
+        "path": str(target),
+    }
 
 
 def export_product_action_matrix(module_group: str | None = None) -> tuple[str, str]:
@@ -785,6 +1102,10 @@ def export_product_action_matrix(module_group: str | None = None) -> tuple[str, 
         guarded = {}
         for header in PRODUCT_ACTION_MATRIX_HEADERS:
             value = value_to_str(row.get(header, ""))
+            if header == "status":
+                value = LEGACY_STATUS_MAP.get(value, value) or (
+                    "NA" if value_to_str(row.get("suggested_status", "")) == "NA" else "Pending"
+                )
             guarded[header] = "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
         writer.writerow(guarded)
     suffix = f"_{canonical_group}" if canonical_group else ""

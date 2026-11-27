@@ -22,6 +22,7 @@ export const routes = [
     {
         route_name: routesConfig.admin_users,
         key: 'admin-users', title: 'Users', icon: UsersIcon, adminOnly: true,
+        breadcrumb: ['Users'],
         component: lazy(() => import('@/features/auth/pages/UsersPage')),
     },
     // {

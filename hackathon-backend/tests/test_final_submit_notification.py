@@ -22,6 +22,7 @@ OWNER_A = "owner.a@example.com"
 OWNER_B = "owner.b@example.com"
 GROUP_EMAIL = "group.dl@example.com"
 GROUP_EMAIL_2 = "group.two@example.com"
+BCC = "anh.minh.phan@intel.com"
 
 
 def _write_csv(path, rows, fieldnames):
@@ -89,6 +90,7 @@ def mail(monkeypatch):
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_PORT", 2525)
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_STARTTLS", False)
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_USERNAME", "")
+    monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", (BCC,))
     return FakeSMTP
 
 
@@ -164,24 +166,25 @@ OWNERS = {
 }
 
 
-def test_new_final_submit_emails_each_unique_owner_once(matrix, mail):
+def test_new_final_submit_sends_one_group_email_to_every_owner(matrix, mail):
     client, _ = matrix
     response = client.post("/pypcs/matrix-submission", json=_payload("final", OWNERS))
     assert response.status_code == 200
 
-    recipients = sorted(message["To"] for message in mail.sent)
-    assert recipients == [OWNER_A, OWNER_B]
-    assert len(mail.created) == 2
-
-    owner_a = next(message for message in mail.sent if message["To"] == OWNER_A)
-    assert owner_a["Subject"] == (
+    # A single group email lists every unique owner once; no per-recipient copies.
+    assert len(mail.sent) == 1
+    assert len(mail.created) == 1
+    message = mail.sent[0]
+    assert sorted(message["To"].split(", ")) == [OWNER_A, OWNER_B]
+    assert message["Bcc"] == BCC
+    assert message["Subject"] == (
         f"New Product Final Submission \u2013 Notify Product ({PRODGROUP3}) for ICMPCS Set up and Quality Matrix review"
     )
     from app.services.notification_service import QUALITY_MATRIX_MAIL_FROM, QUALITY_MATRIX_PUBLIC_URL
 
-    assert owner_a["From"] == QUALITY_MATRIX_MAIL_FROM
-    assert owner_a["Reply-To"] == "submitter@example.com"
-    plain = owner_a.get_body(preferencelist=("plain",)).get_content()
+    assert message["From"] == QUALITY_MATRIX_MAIL_FROM
+    assert message["Reply-To"] == "submitter@example.com"
+    plain = message.get_body(preferencelist=("plain",)).get_content()
     assert "Hi Team," in plain
     assert f"The Product Info for Notify Product (ProdGroup3: {PRODGROUP3}) has been finalized" in plain
     assert f"and submitted at: {QUALITY_MATRIX_PUBLIC_URL}/" in plain
@@ -189,16 +192,16 @@ def test_new_final_submit_emails_each_unique_owner_once(matrix, mail):
     assert f"2. Review quality matrix at: Quality matrix ({QUALITY_MATRIX_PUBLIC_URL}/quality-product-matrix)" in plain
     assert "Thank you." in plain
     assert "Submitter Name" not in plain
-    html_part = owner_a.get_body(preferencelist=("html",)).get_content()
+    html_part = message.get_body(preferencelist=("html",)).get_content()
     assert f'href="{QUALITY_MATRIX_PUBLIC_URL}/quality-product-matrix"' in html_part
     assert ">Quality matrix</a>" in html_part
 
 
-def test_smtp_sends_to_recipient_explicitly(matrix, mail):
+def test_smtp_sends_to_all_recipients_and_bcc_explicitly(matrix, mail):
     client, _ = matrix
     response = client.post("/pypcs/matrix-submission", json=_payload("final", {"STHI": OWNER_B}))
     assert response.status_code == 200
-    assert mail.recipients == [[OWNER_B]]
+    assert mail.recipients == [[OWNER_B, ICM_PCS_CC, BCC]]
 
 
 def test_from_is_configured_sender_and_submitter_is_reply_to(matrix, mail, monkeypatch):
@@ -212,7 +215,7 @@ def test_from_is_configured_sender_and_submitter_is_reply_to(matrix, mail, monke
     assert len(mail.sent) == 1
     assert mail.sent[0]["From"] == default_from
     assert mail.sent[0]["Reply-To"] == "submitter@example.com"
-    assert mail.recipients == [[OWNER_B]]
+    assert mail.recipients == [[OWNER_B, ICM_PCS_CC, BCC]]
 
 
 def test_draft_save_sends_no_email(matrix, mail):
@@ -232,7 +235,8 @@ def test_draft_to_final_sends_once_and_admin_edit_of_final_sends_nothing(matrix,
         "/pypcs/matrix-submission", json=_payload("final", OWNERS, submission_id)
     )
     assert final.status_code == 200
-    assert sorted(message["To"] for message in mail.sent) == [OWNER_A, OWNER_B]
+    assert len(mail.sent) == 1
+    assert sorted(mail.sent[0]["To"].split(", ")) == [OWNER_A, OWNER_B]
 
     mail.sent.clear()
     edit = client.post(
@@ -276,6 +280,7 @@ def test_log_mode_logs_and_does_not_open_smtp(matrix, mail, monkeypatch, caplog)
     assert "log mode" in caplog.text
     assert OWNER_A in caplog.text
     assert OWNER_B in caplog.text
+    assert BCC in caplog.text
     assert any(record.levelno == logging.WARNING and "log mode" in record.getMessage() for record in caplog.records)
 
 
@@ -295,7 +300,7 @@ def test_smtp_settings_are_used_when_host_is_set(matrix, mail, monkeypatch):
 
 
 def _build(**overrides):
-    from app.services.notification_service import build_final_submission_messages
+    from app.services.notification_service import build_final_submission_message
 
     kwargs = {
         "recipients": {"a@example.com": ("a@example.com", ["HDMx"])},
@@ -306,8 +311,7 @@ def _build(**overrides):
         "submitter_email": "",
     }
     kwargs.update(overrides)
-    (_, message), = build_final_submission_messages(**kwargs)
-    return message
+    return build_final_submission_message(**kwargs)
 
 
 def test_html_body_escapes_product_and_prodgroup3_text():
@@ -316,6 +320,41 @@ def test_html_body_escapes_product_and_prodgroup3_text():
     assert "<script>" not in html_part
     assert "&lt;script&gt;" in html_part
     assert "A&lt;b&gt;&amp;C" in html_part
+
+
+def test_final_message_lists_configured_bcc_addresses(monkeypatch):
+    import app.services.notification_service as notification_service
+
+    monkeypatch.setattr(
+        notification_service, "QUALITY_MATRIX_MAIL_BCC", ("anh.minh.phan@intel.com", "second@intel.com")
+    )
+    message = _build()
+    assert message["Bcc"] == "anh.minh.phan@intel.com, second@intel.com"
+
+
+def test_final_message_drops_bcc_already_addressed_in_to(monkeypatch):
+    import app.services.notification_service as notification_service
+
+    monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", ("a@intel.com",))
+    message = _build(recipients={"a@intel.com": ("a@intel.com", ["HDMx"])})
+    assert message["To"] == "a@intel.com"
+    assert message["Bcc"] is None
+
+
+def test_final_message_is_none_without_recipients():
+    from app.services.notification_service import build_final_submission_message
+
+    assert (
+        build_final_submission_message(
+            recipients={},
+            product_name="P",
+            prodgroup3=PRODGROUP3,
+            submitter_username="tester",
+            submitter_display_name="",
+            submitter_email="",
+        )
+        is None
+    )
 
 
 def test_no_submitter_email_uses_default_sender_and_no_reply_to(monkeypatch):
@@ -332,6 +371,7 @@ def test_no_submitter_email_uses_default_sender_and_no_reply_to(monkeypatch):
 class FakeOutlookItem:
     def __init__(self):
         self.To = None
+        self.BCC = None
         self.Subject = None
         self.HTMLBody = None
         self.sent = False
@@ -381,6 +421,7 @@ def test_outlook_transport_sends_via_com_and_uninitializes(matrix, mail, monkeyp
     assert len(items) == 1
     item = items[0]
     assert item.To == OWNER_B
+    assert item.BCC == BCC
     assert item.Subject == f"New Product Final Submission \u2013 Notify Product ({PRODGROUP3}) for ICMPCS Set up and Quality Matrix review"
     assert "Hi Team," in item.HTMLBody
     assert "Quality matrix</a>" in item.HTMLBody
@@ -434,7 +475,9 @@ def test_group_email_receives_final_submission_email(matrix, mail):
         json=_payload("final", {}, group_email=GROUP_EMAIL),
     )
     assert response.status_code == 200
-    assert [message["To"] for message in mail.sent] == [GROUP_EMAIL]
+    assert len(mail.sent) == 1
+    assert mail.sent[0]["To"] == GROUP_EMAIL
+    assert mail.sent[0]["Bcc"] == BCC
     plain = mail.sent[0].get_body(preferencelist=("plain",)).get_content()
     assert "Hi Team," in plain
     assert "2. Review quality matrix at: Quality matrix (" in plain
@@ -449,19 +492,22 @@ def test_group_email_and_owner_same_address_sends_one_email(matrix, mail):
     assert response.status_code == 200
     assert len(mail.sent) == 1
     assert mail.sent[0]["To"].casefold() == GROUP_EMAIL
+    assert mail.sent[0]["Bcc"] == BCC
     plain = mail.sent[0].get_body(preferencelist=("plain",)).get_content()
     assert "Hi Team," in plain
     assert "Thank you." in plain
 
 
-def test_group_email_with_owner_sends_to_both(matrix, mail):
+def test_group_email_with_owner_sends_one_email_to_both(matrix, mail):
     client, _ = matrix
     response = client.post(
         "/pypcs/matrix-submission",
         json=_payload("final", {"STHI": OWNER_B}, group_email=GROUP_EMAIL),
     )
     assert response.status_code == 200
-    assert sorted(message["To"] for message in mail.sent) == sorted([GROUP_EMAIL, OWNER_B])
+    assert len(mail.sent) == 1
+    assert sorted(mail.sent[0]["To"].split(", ")) == sorted([GROUP_EMAIL, OWNER_B])
+    assert mail.sent[0]["Bcc"] == BCC
 
 
 def test_no_owner_sends_only_to_group_email(matrix, mail):
@@ -471,8 +517,114 @@ def test_no_owner_sends_only_to_group_email(matrix, mail):
         json=_payload("final", {}, group_email=GROUP_EMAIL),
     )
     assert response.status_code == 200
-    assert [message["To"] for message in mail.sent] == [GROUP_EMAIL]
+    assert len(mail.sent) == 1
+    assert mail.sent[0]["To"] == GROUP_EMAIL
+    assert mail.sent[0]["Bcc"] == BCC
 
+
+def test_bcc_omitted_when_configured_address_is_already_a_recipient(matrix, mail):
+    client, _ = matrix
+    response = client.post(
+        "/pypcs/matrix-submission",
+        json=_payload("final", {}, group_email=BCC),
+    )
+    assert response.status_code == 200
+    assert len(mail.sent) == 1
+    assert mail.sent[0]["To"] == BCC
+    assert mail.sent[0]["Bcc"] is None
+
+
+def test_bcc_outside_allowed_domains_is_dropped(matrix, mail, monkeypatch):
+    import app.services.notification_service as notification_service
+
+    monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", ("someone@outside.org",))
+    client, _ = matrix
+    response = client.post("/pypcs/matrix-submission", json=_payload("final", {"STHI": OWNER_B}))
+    assert response.status_code == 200
+    assert len(mail.sent) == 1
+    assert mail.sent[0]["Bcc"] is None
+
+
+ICM_PCS_CC = "vnat.ted.icm.pcs.wg@intel.com"
+
+
+def _plain(message):
+    return message.get_body(preferencelist=("plain",)).get_content()
+
+
+def test_final_submission_copies_the_icmpcs_working_group(matrix, mail):
+    client, _ = matrix
+    response = client.post("/pypcs/matrix-submission", json=_payload("final", OWNERS))
+    assert response.status_code == 200
+
+    assert len(mail.sent) == 1
+    message = mail.sent[0]
+    assert message["Cc"] == ICM_PCS_CC
+    # The Cc is on the envelope too, so the working group actually receives it.
+    assert ICM_PCS_CC in mail.recipients[0]
+    assert ICM_PCS_CC not in (message["Bcc"] or "")
+    assert message["Bcc"] == BCC
+
+
+def test_cc_is_skipped_when_it_is_already_a_recipient(matrix, mail, monkeypatch):
+    import app.services.notification_service as notification_service
+
+    monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_CC", (GROUP_EMAIL,))
+    client, _ = matrix
+    response = client.post("/pypcs/matrix-submission", json=_payload("final", {}, group_email=GROUP_EMAIL))
+    assert response.status_code == 200
+
+    assert len(mail.sent) == 1
+    assert mail.sent[0]["Cc"] is None
+
+
+def test_cc_outside_allowed_domains_is_dropped(matrix, mail, monkeypatch):
+    import app.services.notification_service as notification_service
+
+    monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_CC", ("someone@outside.org",))
+    client, _ = matrix
+    response = client.post("/pypcs/matrix-submission", json=_payload("final", {"STHI": OWNER_B}))
+    assert response.status_code == 200
+
+    assert len(mail.sent) == 1
+    assert mail.sent[0]["Cc"] is None
+
+
+def test_resubmitting_a_final_product_sends_an_update_email(matrix, mail):
+    client, _ = matrix
+    first = client.post("/pypcs/matrix-submission", json=_payload("final", OWNERS))
+    assert first.status_code == 200
+    submission_id = first.json()["submission_id"]
+    assert len(mail.sent) == 1
+    assert "has been finalized and submitted at:" in _plain(mail.sent[0])
+
+    # Editing a final ticket creates a linked revision; saving it as a draft stays quiet.
+    mail.sent.clear()
+    revision = client.post(
+        "/pypcs/matrix-submission", json=_payload("draft", OWNERS, submission_id=submission_id)
+    )
+    assert revision.status_code == 200, revision.text
+    revision_id = revision.json()["submission_id"]
+    assert revision_id != submission_id
+    assert revision.json()["previous_id"] == submission_id
+    assert mail.sent == []
+
+    # Finalizing the revision is what notifies, and it reads as an update.
+    finalized = client.post(
+        "/pypcs/matrix-submission", json=_payload("final", OWNERS, submission_id=revision_id)
+    )
+    assert finalized.status_code == 200, finalized.text
+
+    assert len(mail.sent) == 1
+    message = mail.sent[0]
+    assert message["Subject"] == (
+        f"New Product Information Update \u2013 Notify Product ({PRODGROUP3}) "
+        "for ICMPCS Set up and Quality Matrix review"
+    )
+    body = _plain(message)
+    assert "has been finalized and submitted again at:" in body
+    assert message["Cc"] == ICM_PCS_CC
+    assert sorted(message["To"].split(", ")) == [OWNER_A, OWNER_B]
 
 def _stored_answers(tmp_path, submission_id, question_id, module_key):
     rows = _read_csv(tmp_path / "data" / SUBMISSION_CELLS)
@@ -494,7 +646,8 @@ def test_owner_list_is_normalized_stored_and_each_owner_emailed(matrix, mail, tm
     assert _stored_answers(tmp_path, submission_id, "pdo_owner", "STHI") == [
         f"{OWNER_B}, {OWNER_A}"
     ]
-    assert sorted(message["To"] for message in mail.sent) == sorted([OWNER_A, OWNER_B])
+    assert len(mail.sent) == 1
+    assert sorted(mail.sent[0]["To"].split(", ")) == sorted([OWNER_A, OWNER_B])
 
 
 def test_group_email_list_is_stored_normalized_and_emails_each_address(matrix, mail, tmp_path):
@@ -509,11 +662,11 @@ def test_group_email_list_is_stored_normalized_and_emails_each_address(matrix, m
     assert _stored_answers(tmp_path, submission_id, "product_group_email", "STHI") == [
         f"{GROUP_EMAIL}, {GROUP_EMAIL_2}"
     ]
-    assert sorted(message["To"] for message in mail.sent) == sorted([GROUP_EMAIL, GROUP_EMAIL_2])
-    for message in mail.sent:
-        plain = message.get_body(preferencelist=("plain",)).get_content()
-        assert "Hi Team," in plain
-        assert "Thank you." in plain
+    assert len(mail.sent) == 1
+    assert sorted(mail.sent[0]["To"].split(", ")) == sorted([GROUP_EMAIL, GROUP_EMAIL_2])
+    plain = mail.sent[0].get_body(preferencelist=("plain",)).get_content()
+    assert "Hi Team," in plain
+    assert "Thank you." in plain
 
 
 def test_invalid_address_in_group_list_is_422_naming_it(matrix, mail):
@@ -598,8 +751,9 @@ def test_subdomain_address_is_accepted_and_notified(matrix, mail):
         json=_payload("final", {"STHI": "Owner@AMR.Intel.COM"}),
     )
     assert response.status_code == 200
-    assert [message["To"] for message in mail.sent] == ["Owner@AMR.Intel.COM"]
-    assert mail.recipients == [["Owner@AMR.Intel.COM"]]
+    assert len(mail.sent) == 1
+    assert mail.sent[0]["To"] == "Owner@AMR.Intel.COM"
+    assert mail.recipients == [["Owner@AMR.Intel.COM", ICM_PCS_CC, BCC]]
 
 
 def test_lookalike_domain_is_rejected_by_validation_and_notification(matrix, mail):

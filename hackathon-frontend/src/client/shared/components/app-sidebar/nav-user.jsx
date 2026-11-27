@@ -16,6 +16,7 @@ import {
     DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
     DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent,
     DropdownMenuRadioGroup, DropdownMenuRadioItem,
+    DropdownMenuLabel, DropdownMenuSeparator,
 } from '@/shared/components/ui/dropdown-menu';
 import {
     Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
@@ -32,15 +33,33 @@ const appearanceOptions = [
 ];
 
 function AppearanceOptions() {
-    const { theme, setTheme } = useTheme();
-    return <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
-        {appearanceOptions.map(({ value, label, swatch }) => (
-            <DropdownMenuRadioItem key={value} value={value}>
-                <span aria-hidden="true" className={`mr-2 size-3 shrink-0 rounded-full border border-current ${swatch}`} />
-                {label}
-            </DropdownMenuRadioItem>
-        ))}
-    </DropdownMenuRadioGroup>;
+    const { theme, setTheme, fontScale, fontScales, setFontScale,
+        tableDensity, tableDensities, setTableDensity } = useTheme();
+    return <>
+        <DropdownMenuLabel>Colour theme</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+            {appearanceOptions.map(({ value, label, swatch }) => (
+                <DropdownMenuRadioItem key={value} value={value}>
+                    <span aria-hidden="true" className={`mr-2 size-3 shrink-0 rounded-full border border-current ${swatch}`} />
+                    {label}
+                </DropdownMenuRadioItem>
+            ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Text size</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={fontScale} onValueChange={setFontScale}>
+            {fontScales.map(({ value, label }) => (
+                <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
+            ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Table rows</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={tableDensity} onValueChange={setTableDensity}>
+            {tableDensities.map(({ value, label }) => (
+                <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
+            ))}
+        </DropdownMenuRadioGroup>
+    </>;
 }
 
 const passwordSchema = z.object({

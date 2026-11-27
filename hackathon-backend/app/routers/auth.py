@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import QUALITY_MATRIX_TRUSTED_PROXIES
@@ -46,6 +46,7 @@ from app.services.change_log import (
     new_request_id,
     record_changes,
 )
+from app.services.notification_service import notify_account_request
 
 router = APIRouter()
 _LOGIN_WINDOW_SECONDS = 300
@@ -159,7 +160,7 @@ def _find_user(rows: list[dict[str, str]], username: str):
 
 
 @router.post("/auth/request-account", status_code=201)
-def request_account(payload: AccountRequest):
+def request_account(payload: AccountRequest, background_tasks: BackgroundTasks):
     username = validate_username(payload.username)
     display_name = validate_display_name(payload.display_name)
     email = validate_email(payload.email or "")
@@ -185,6 +186,15 @@ def request_account(payload: AccountRequest):
         }
         rows.append(row)
         _write_users(rows)
+    # Alert every active admin once the new pending account is on disk.
+    background_tasks.add_task(
+        notify_account_request,
+        users=rows,
+        username=row["username"],
+        display_name=row["display_name"],
+        requester_email=row["email"],
+        requested_at=row["created_at"],
+    )
     return {"user": public_user(row)}
 
 

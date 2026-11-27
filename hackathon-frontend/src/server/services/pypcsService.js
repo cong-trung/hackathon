@@ -271,6 +271,18 @@ export async function updatePypcsProductActionMatrixRow(req, res) {
     );
 }
 
+export async function uploadPypcsProductActionMatrixEvidence(req, res) {
+    return proxyRawRequest(
+        res,
+        `${BACKEND_BASE_URL}/pypcs/product-action-matrix/evidence`,
+        {
+            method: 'POST',
+            headers: requestHeaders(req, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify(req.body),
+        },
+    );
+}
+
 export async function exportPypcsProductActionMatrix(req, res) {
     const queryString = new URLSearchParams(req.query).toString();
     const suffix = queryString ? `?${queryString}` : '';

@@ -9,6 +9,7 @@ import {
     UserIcon,
 } from 'lucide-react';
 import { useSendChatMessageMutation } from '@/app/api/chatApi';
+import { useTheme } from '@/shared/components/theme-provider/theme-provider';
 
 // Dark navy + gold palette taken from the login screen.
 const chatTheme = {
@@ -101,6 +102,7 @@ const roleConfig = {
 };
 
 export default function ChatAIPage() {
+    const { fontScale } = useTheme();
     const [messages, setMessages] = useState([
         { key: 'greeting', role: 'assistant', content: GREETING },
     ]);
@@ -177,7 +179,7 @@ export default function ChatAIPage() {
     }, [messages, loading]);
 
     return (
-        <ConfigProvider theme={chatTheme}>
+        <ConfigProvider theme={{ ...chatTheme, token: { ...chatTheme.token, fontSize: Math.round(14 * Number(fontScale)) } }}>
             <div
                 style={{
                     height: 'calc(100vh - 80px)',

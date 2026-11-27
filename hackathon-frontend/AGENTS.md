@@ -94,6 +94,24 @@ npm run dev
 ## View 3
 
 - View 3 backend and Express proxy endpoints are implemented under `/pypcs/product-action-matrix`.
+- View 3 decisions use the `Yes`/`Pending`/`NoGo`/`NA` statuses (cells with no saved decision default to `Pending`
+  in the editor and table; there is no not-reviewed option); evidence files upload through
+  `POST /pypcs/product-action-matrix/evidence` (Express proxies to FastAPI; JSON body limit is 35 MB), and the
+  matrix table shows a `% completion` column plus an overall completion/proliferation banner.
+- Actionable Items and View 3 tables use the shared `ColumnHeaderMenu`
+  (`src/client/shared/components/data-table/column-header-menu.jsx`) for per-column sort + filter
+  menus and `ActiveFilters` chips; `useServerTable` sends debounced `filters` as `f__<column>`
+  query params alongside `q`/`sort`/`dir`/paging.
+
+## Product Info (PYPCS submissions)
+
+- Final submissions are immutable: editing a final ticket and saving again creates a linked revision with a
+  new ticket ID. The form shows a `Rev of <id>` chip once a ticket has `previous_id`, appends
+  `(revision of <id>)` to the save message, and keeps editing the new ticket automatically because it
+  follows `result.submission_id` from the save response.
+- The Review Submissions list and detail sheet show a `Superseded` badge and a `Superseded by` line when
+  `superseded_by` is set, and a `Rev of <id>` badge when `previous_id` is set (both fields come from the
+  `/pypcs/submissions` list and detail endpoints).
 
 ## Existing Instruction Sources
 

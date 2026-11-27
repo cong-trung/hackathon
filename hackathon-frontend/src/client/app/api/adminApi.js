@@ -6,7 +6,11 @@ export const adminApi = apiSlice.injectEndpoints({
             query: (params) => ({ url: '/admin/changes', params }),
             providesTags: ['Changes'],
         }),
+        getAdminChangesStats: builder.query({
+            query: (params) => ({ url: '/admin/changes/stats', params }),
+            providesTags: ['Changes'],
+        }),
     }),
 });
 
-export const { useGetAdminChangesQuery } = adminApi;
+export const { useGetAdminChangesQuery, useGetAdminChangesStatsQuery } = adminApi;

@@ -8,8 +8,10 @@ import csv
 import io
 import logging
 import uuid
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 
 from app import config
@@ -42,7 +44,13 @@ _UTF8_BOM = b"\xef\xbb\xbf"
 logger = logging.getLogger(__name__)
 _SEARCH_FIELDS = ("ticket_label", "field", "old_value", "new_value")
 
-PRODUCT_INFO_SUBMISSION_FIELDS = ("status", "selected_modules", "product_name", "prodgroup3")
+PRODUCT_INFO_SUBMISSION_FIELDS = (
+    "status",
+    "selected_modules",
+    "product_name",
+    "prodgroup3",
+    "previous_id",
+)
 ACTION_ITEM_LOG_FIELDS = tuple(
     header for header in ACTION_ITEM_HEADERS if header not in {"nbr", "updated_at"}
 )
@@ -202,6 +210,91 @@ def filter_changes(
             continue
         result.append(row)
     return result
+
+
+def _is_iso_date(value: str) -> bool:
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _counter_rows(counter: Counter[str]) -> list[dict[str, object]]:
+    return [{"key": key, "count": count} for key, count in counter.most_common()]
+
+
+def _daily_series(by_day: Counter[str], days: int) -> list[dict[str, object]]:
+    """Continuous daily counts (oldest first) ending on the latest day seen.
+
+    The range is anchored to the most recent change rather than "today" so the chart
+    has no clock/timezone dependency and never shows a trailing run of empty days.
+    """
+    latest = [key for key in by_day if _is_iso_date(key)]
+    if not latest:
+        return []
+    end = date.fromisoformat(max(latest))
+    start = end - timedelta(days=days - 1)
+    series = []
+    cursor = start
+    while cursor <= end:
+        key = cursor.isoformat()
+        series.append({"date": key, "count": by_day.get(key, 0)})
+        cursor += timedelta(days=1)
+    return series
+
+
+def summarize_changes(
+    rows: Iterable[dict[str, str]], *, top_users: int = 8, days: int = 30
+) -> dict[str, object]:
+    """Aggregate change-log rows for the admin dashboard (same rows as the list view)."""
+    by_type: Counter[str] = Counter()
+    by_action: Counter[str] = Counter()
+    by_role: Counter[str] = Counter()
+    by_user: Counter[str] = Counter()
+    by_day: Counter[str] = Counter()
+    user_role: dict[str, str] = {}
+    entities: set[tuple[str, str]] = set()
+    events: set[str] = set()
+    total = 0
+    for row in rows:
+        total += 1
+        entity_type = value_to_str(row.get("entity_type", ""))
+        if entity_type:
+            by_type[entity_type] += 1
+        action = value_to_str(row.get("action", ""))
+        if action:
+            by_action[action] += 1
+        role = value_to_str(row.get("role", ""))
+        if role:
+            by_role[role] += 1
+        username = value_to_str(row.get("username", ""))
+        if username:
+            by_user[username] += 1
+            user_role.setdefault(username, role)
+        day = value_to_str(row.get("changed_at", ""))[:10]
+        if _is_iso_date(day):
+            by_day[day] += 1
+        entity_id = value_to_str(row.get("entity_id", ""))
+        if entity_type and entity_id:
+            entities.add((entity_type, entity_id))
+        request_id = value_to_str(row.get("request_id", ""))
+        if request_id:
+            events.add(request_id)
+    return {
+        "total": total,
+        "events": len(events),
+        "users": len(by_user),
+        "entities": len(entities),
+        "by_type": _counter_rows(by_type),
+        "by_action": _counter_rows(by_action),
+        "by_role": _counter_rows(by_role),
+        "top_users": [
+            {"key": username, "role": user_role.get(username, ""), "count": count}
+            for username, count in by_user.most_common(top_users)
+        ],
+        "by_day": _daily_series(by_day, days),
+    }
 
 
 def sanitize_export_value(value: object) -> str:

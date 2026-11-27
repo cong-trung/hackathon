@@ -23,6 +23,7 @@ PRODUCT = "Workflow Product"
 PRODGROUP3 = "GNRLCP/GNRLR1S"
 OWNER_EMAIL = "me.owner@example.com"
 GROUP_EMAIL = "group.dl@example.com"
+BCC = "anh.minh.phan@intel.com"
 PASSWORD = "old-password-1"
 OWNERS = {"STHI": OWNER_EMAIL, "HDMx_Class": OWNER_EMAIL.upper()}
 # Only these cells are required in the test copy: TI cells for STHI and the ME cell for STHI.
@@ -139,6 +140,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_PORT", 2525)
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_STARTTLS", False)
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_USERNAME", "")
+    monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", (BCC,))
     pypcs_service._canonical_module_keys.cache_clear()
 
     client = TestClient(app)
@@ -355,6 +357,34 @@ def test_change_log_endpoints_are_admin_only_and_filter(env):
     assert by_query and all("Filter Marker" in row["ticket_label"] for row in by_query)
 
 
+def test_admin_change_stats_are_admin_only_and_aggregate(env):
+    sid = _save(env, "admin1", _ti_body("draft")).json()["submission_id"]
+    assert _save(env, "admin1", _ti_body("waiting_me", submission_id=sid)).status_code == 200
+
+    assert env.client.get("/admin/changes/stats", headers=_headers(env, "ti1")).status_code == 403
+    assert env.client.get("/admin/changes/stats").status_code in (401, 403)
+
+    response = env.client.get(
+        "/admin/changes/stats",
+        params={"entity_type": "product_info"},
+        headers=_headers(env, "admin1"),
+    )
+    assert response.status_code == 200, response.text
+    stats = response.json()
+    assert stats["total"] >= 1
+    assert stats["entities"] == 1
+    assert stats["events"] >= 1
+    assert any(row["key"] == "product_info" for row in stats["by_type"])
+    assert any(row["key"] == "admin1" for row in stats["top_users"])
+    assert 0 < len(stats["by_day"]) <= 30
+    assert all({"date", "count"} <= set(point) for point in stats["by_day"])
+
+    bad_date = env.client.get(
+        "/admin/changes/stats", params={"from": "nope"}, headers=_headers(env, "admin1")
+    )
+    assert bad_date.status_code == 422
+
+
 # ---------- waiting_me workflow ----------
 
 
@@ -501,11 +531,12 @@ def test_final_after_waiting_me_notifies_owners(env):
     assert len(env.smtp.sent) == 1
 
     assert _save(env, "admin1", _ti_body("final", submission_id=sid)).status_code == 200
-    # One waiting_me mail plus one final mail each for the PdO owner and the product group email.
-    assert len(env.smtp.sent) == 3
-    final_recipients = sorted(message["To"] for message in env.smtp.sent[1:])
-    assert final_recipients == sorted([OWNER_EMAIL, GROUP_EMAIL])
-    assert all(message["Subject"].endswith("Quality Matrix review") for message in env.smtp.sent[1:])
+    # One waiting_me mail, then a single group final mail to the PdO owner and product group email.
+    assert len(env.smtp.sent) == 2
+    final = env.smtp.sent[1]
+    assert sorted(final["To"].split(", ")) == sorted([OWNER_EMAIL, GROUP_EMAIL])
+    assert final["Bcc"] == BCC
+    assert final["Subject"].endswith("Quality Matrix review")
 
 
 def test_admin_edit_of_final_is_admin_only_and_sends_no_mail(env):
@@ -552,7 +583,7 @@ def test_matrix_decision_put_is_recorded_as_one_request(env):
             "product_key": row["product_key"],
             "module_group": "STHI",
             "mode": "final",
-            "cells": [{"action_nbr": nbr, "status": "Y", "comment": "Reviewed"}],
+            "cells": [{"action_nbr": nbr, "status": "Yes", "comment": "Reviewed"}],
         },
         headers=_headers(env, "admin1"),
     )
@@ -561,7 +592,7 @@ def test_matrix_decision_put_is_recorded_as_one_request(env):
     rows = _change_rows(
         env, entity_type="matrix_decision", entity_id=f"{row['product_key']}|STHI|{nbr}"
     )
-    assert _find(rows, field="status", old_value="", new_value="Y")
+    assert _find(rows, field="status", old_value="", new_value="Yes")
     assert _find(rows, field="comment", new_value="Reviewed")
     assert len({r["request_id"] for r in rows}) == 1
 

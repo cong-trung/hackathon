@@ -321,8 +321,17 @@ def test_final_submission_changes_require_admin():
             "/pypcs/matrix-submission", headers=admin, json=edit_payload
         )
         assert allowed_edit.status_code == 200
-        detail = client.get("/pypcs/submissions/final-1").json()
-        assert detail["submission"]["submitted_by"] == "rootadmin"
+        edited = allowed_edit.json()
+        # Editing a final ticket keeps it intact and files the change as a
+        # linked revision with a new ticket id.
+        assert edited["previous_id"] == "final-1"
+        assert edited["submission_id"] != "final-1"
+        revision_detail = client.get(
+            f"/pypcs/submissions/{edited['submission_id']}"
+        ).json()
+        assert revision_detail["submission"]["submitted_by"] == "rootadmin"
+        original_detail = client.get("/pypcs/submissions/final-1").json()
+        assert original_detail["submission"]["status"] == "final"
 
         denied = client.delete("/pypcs/submissions/final-1", headers=editor)
         assert denied.status_code == 403

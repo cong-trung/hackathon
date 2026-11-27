@@ -2,9 +2,11 @@ import { useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { authErrorMessage, loginPath, useAuth } from '@/shared/hooks/useAuth';
 import { useReactTable, getCoreRowModel, flexRender } from '@tanstack/react-table';
-import { ArrowDown, ArrowDownUp, ArrowUp, PencilIcon, PlusIcon, SearchIcon, Trash2 } from 'lucide-react';
+import { PencilIcon, PlusIcon, SearchIcon, Trash2 } from 'lucide-react';
 
-import { useDeleteActionItemMutation, useGetActionItemsMetaQuery, useGetActionItemsPageQuery } from '@/app/api/pypcsActionItemsApi';
+import { useDeleteActionItemMutation, useGetActionItemOptionsQuery, useGetActionItemsMetaQuery, useGetActionItemsPageQuery } from '@/app/api/pypcsActionItemsApi';
+import ActiveFilters from '@/shared/components/data-table/active-filters';
+import ColumnHeaderMenu from '@/shared/components/data-table/column-header-menu';
 import ServerPagination from '@/shared/components/data-table/ServerPagination';
 import LazyTabs from '@/shared/components/lazy-tabs/LazyTabs';
 import useServerTable from '@/shared/hooks/useServerTable';
@@ -29,6 +31,16 @@ import ActionItemForm from '../components/ActionItemForm';
 
 const EMPTY = [];
 
+const dateFilterOptions = [
+    { label: 'Last 7 days', value: 'preset:7d' },
+    { label: 'Last 30 days', value: 'preset:30d' },
+    { label: 'Last 90 days', value: 'preset:90d' },
+];
+
+function toFilterOptions(values) {
+    return (values ?? []).map((value) => ({ label: value, value }));
+}
+
 const applicability = [
     ['package', 'Package'],
     ['bare_die_lid', 'Bare die / Lid'],
@@ -39,12 +51,20 @@ const applicability = [
     ['hdmx_ap_pan', 'HDMx AP Pan'],
 ];
 
+// Clamp long values to the density-configured number of lines (--row-clamp).
+const clampStyle = {
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 'var(--row-clamp, 3)',
+    overflow: 'hidden',
+};
+
 function TextCell({ value }) {
     const [expanded, setExpanded] = useState(false);
     const longText = String(value ?? '').length > 120;
     return (
         <div className="min-w-0 [overflow-wrap:anywhere]">
-            <div className={`whitespace-pre-line ${longText && !expanded ? 'line-clamp-3' : ''}`}>
+            <div className="whitespace-pre-line" style={longText && !expanded ? clampStyle : undefined}>
                 {value || <span className="text-muted-foreground">-</span>}
             </div>
             {longText && <button type="button" aria-expanded={expanded}
@@ -88,13 +108,17 @@ const frozen = {
     actionable_item: 'lg:sticky lg:z-10 lg:border-r-2 lg:bg-table-frozen lg:shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)] lg:group-even:bg-table-stripe lg:group-hover:bg-table-hover',
 };
 
+// Table geometry is authored in px, so multiply by the app text scale to keep
+// columns, sticky offsets and wrapping in step with the chosen text size.
+const scaled = (value) => `calc(${value}px * var(--font-scale, 1) * var(--table-zoom, 1))`;
+
 function columnStyle(column) {
-    const width = column.getSize();
+    const width = scaled(column.getSize());
     return {
         width,
         minWidth: width,
         maxWidth: width,
-        ...(frozen[column.id] ? { left: column.getStart() } : {}),
+        ...(frozen[column.id] ? { left: scaled(column.getStart()) } : {}),
     };
 }
 
@@ -153,12 +177,13 @@ function DefaultCell({ getValue }) {
     return getValue();
 }
 
-function columnsFor(showHdmxApPan) {
+function columnsFor(showHdmxApPan, fieldOptions = {}) {
     const text = (key, title, size = 210) => ({
         accessorKey: key,
         header: title,
         size,
         cell: TextValueCell,
+        meta: { sortable: true, filter: { type: 'text', placeholder: 'Contains...' } },
     });
 
     return [
@@ -168,10 +193,21 @@ function columnsFor(showHdmxApPan) {
             size: 72,
             cell: ActionCell,
         },
-        { accessorKey: 'nbr', header: 'NBr#', size: 64 },
+        {
+            accessorKey: 'nbr',
+            header: 'NBr#',
+            size: 64,
+            meta: { sortable: true, filter: { type: 'text', placeholder: 'Contains...' } },
+        },
         text('event_id', 'Event ID', 120),
         text('actionable_item', 'Actionable item', 200),
-        { accessorKey: 'module', header: 'Module', size: 175, cell: ApplicabilityValueCell },
+        {
+            accessorKey: 'module',
+            header: 'Module',
+            size: 175,
+            cell: ApplicabilityValueCell,
+            meta: { filter: { type: 'choice', options: toFilterOptions(fieldOptions.module) } },
+        },
         text('reference', 'Reference', 240),
         text('description', 'Description', 240),
         ...applicability.filter(([key]) => key !== 'hdmx_ap_pan' || showHdmxApPan).map(([key, title]) => ({
@@ -179,6 +215,12 @@ function columnsFor(showHdmxApPan) {
             header: title,
             size: 175,
             cell: ApplicabilityValueCell,
+            meta: {
+                filter: {
+                    type: 'choice',
+                    options: toFilterOptions(fieldOptions[key]),
+                },
+            },
         })),
         text('owner', 'Owner', 150),
         text('update_by', 'Update by', 150),
@@ -188,11 +230,13 @@ function columnsFor(showHdmxApPan) {
             header: 'Updated at',
             size: 180,
             cell: UpdatedAtCell,
+            meta: {
+                sortable: true,
+                filter: { type: 'single', label: 'Updated date', options: dateFilterOptions },
+            },
         },
     ];
 }
-
-const sortableColumns = new Set(['nbr', 'event_id', 'actionable_item', 'owner', 'updated_at']);
 
 export default function ActionableItemsPage() {
     const { isAuthenticated, permissions, isAdmin } = useAuth();
@@ -200,6 +244,7 @@ export default function ActionableItemsPage() {
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const metaQuery = useGetActionItemsMetaQuery();
+    const optionsQuery = useGetActionItemOptionsQuery();
     const tabs = metaQuery.data?.tabs ?? EMPTY;
     const requestedModule = searchParams.get('module');
     const selectedModule = tabs.some((tab) => tab.key === requestedModule)
@@ -216,7 +261,23 @@ export default function ActionableItemsPage() {
     const [pendingDelete, setPendingDelete] = useState(null);
     const [deleteError, setDeleteError] = useState('');
     const visibleItems = data?.items ?? EMPTY;
-    const columns = useMemo(() => columnsFor(selectedModule.toLowerCase() === 'hdmx'), [selectedModule]);
+    const fieldOptions = optionsQuery.data?.fields ?? {};
+    const columns = useMemo(
+        () => columnsFor(selectedModule.toLowerCase() === 'hdmx', fieldOptions),
+        [selectedModule, fieldOptions],
+    );
+    const filterColumns = useMemo(() => {
+        const descriptors = {};
+        for (const column of columns) {
+            if (column.accessorKey && column.meta?.filter) {
+                descriptors[column.accessorKey] = {
+                    label: column.header,
+                    options: column.meta.filter.options,
+                };
+            }
+        }
+        return descriptors;
+    }, [columns]);
     const table = useReactTable({
         data: visibleItems,
         columns,
@@ -256,14 +317,18 @@ export default function ActionableItemsPage() {
     }
 
     function renderHeader(column) {
-        if (!sortableColumns.has(column.id)) return column.columnDef.header;
-        const direction = tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none';
-        const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowDownUp;
+        const meta = column.columnDef.meta ?? {};
+        if (!meta.sortable && !meta.filter) return column.columnDef.header;
         return (
-            <button type="button" className="inline-flex items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                onClick={() => tableState.changeSort(column.id)}>
-                {column.columnDef.header}<Icon aria-hidden="true" className="size-4 shrink-0" />
-            </button>
+            <ColumnHeaderMenu
+                title={column.columnDef.header}
+                sortable={Boolean(meta.sortable)}
+                sorted={tableState.sort === column.id ? tableState.dir : null}
+                onSort={(direction) => tableState.setSort(column.id, direction)}
+                filter={meta.filter}
+                filterValue={tableState.filters[column.id] ?? ''}
+                onFilterChange={(value) => tableState.setFilter(column.id, value)}
+            />
         );
     }
 
@@ -293,6 +358,13 @@ export default function ActionableItemsPage() {
                 </Button>}
             </div>
 
+            <ActiveFilters
+                filters={tableState.filters}
+                columns={filterColumns}
+                onRemove={(columnId) => tableState.setFilter(columnId, '')}
+                onClearAll={tableState.clearFilters}
+            />
+
             {isError ? (
                 <div role="alert" className="rounded-md border border-destructive/30 p-5 text-sm text-destructive">
                     Could not load action items.{' '}
@@ -309,10 +381,10 @@ export default function ActionableItemsPage() {
                 </div>
             ) : (
                 <div className={`min-h-[320px] min-w-0 max-w-full overflow-auto rounded-md border border-table-border md:min-h-0 md:flex-1 ${scrollbarClassName}`}>
-                    <Table style={{ width: table.getTotalSize() }} className="table-fixed border-separate border-spacing-0 text-sm">
+                    <Table style={{ width: scaled(table.getTotalSize()) }} className="table-fixed border-separate border-spacing-0 text-sm">
                         <colgroup>
                             {leafColumns.map((column) => (
-                                <col key={column.id} style={{ width: column.getSize() }} />
+                                <col key={column.id} style={{ width: scaled(column.getSize()) }} />
                             ))}
                         </colgroup>
                         <TableHeader className="sticky top-0 z-20 bg-table-header text-table-header-foreground">
@@ -321,7 +393,7 @@ export default function ActionableItemsPage() {
                                     <TableHead
                                         key={column.id}
                                         rowSpan={2}
-                                        aria-sort={sortableColumns.has(column.id) ? (tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}
+                                        aria-sort={column.columnDef.meta?.sortable ? (tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}
                                         style={columnStyle(column)}
                                         className={`border-b border-r border-white/20 align-middle font-semibold text-table-header-foreground ${frozen[column.id] || ''} ${frozen[column.id] ? '!z-30 !bg-table-header' : ''}`}
                                     >
@@ -332,15 +404,15 @@ export default function ActionableItemsPage() {
                                     Applicability (Product Info questions)
                                 </TableHead>
                                 {leafColumns.slice(applicabilityEnd).map((column) => (
-                                    <TableHead key={column.id} rowSpan={2} aria-sort={sortableColumns.has(column.id) ? (tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined} style={columnStyle(column)} className="border-b border-r border-white/20 align-middle font-semibold text-table-header-foreground">
+                                    <TableHead key={column.id} rowSpan={2} aria-sort={column.columnDef.meta?.sortable ? (tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined} style={columnStyle(column)} className="border-b border-r border-white/20 align-middle font-semibold text-table-header-foreground">
                                         {renderHeader(column)}
                                     </TableHead>
                                 ))}
                             </TableRow>
                             <TableRow className="h-10 border-b bg-table-header hover:bg-table-header">
                                 {leafColumns.slice(applicabilityStart, applicabilityEnd).map((column) => (
-                                    <TableHead key={column.id} style={columnStyle(column)} className="border-b border-r border-white/20 font-semibold text-table-header-foreground">
-                                        {column.columnDef.header}
+                                    <TableHead key={column.id} aria-sort={column.columnDef.meta?.sortable ? (tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined} style={columnStyle(column)} className="border-b border-r border-white/20 font-semibold text-table-header-foreground">
+                                        {renderHeader(column)}
                                     </TableHead>
                                 ))}
                             </TableRow>
@@ -353,7 +425,7 @@ export default function ActionableItemsPage() {
                                             <TableCell
                                                 key={cell.id}
                                                 style={columnStyle(cell.column)}
-                                                className={`border-b border-r border-table-border py-3 align-top [overflow-wrap:anywhere] ${cell.column.id === 'actions' ? 'px-1' : ''} ${frozen[cell.column.id] || ''}`}
+                                                className={`border-b border-r border-table-border py-[var(--table-cell-pad-y)] align-top [overflow-wrap:anywhere] ${cell.column.id === 'actions' ? 'px-1' : ''} ${frozen[cell.column.id] || ''}`}
                                             >
                                                 {flexRender(cell.column.columnDef.cell ?? DefaultCell, cell.getContext())}
                                             </TableCell>
@@ -363,8 +435,8 @@ export default function ActionableItemsPage() {
                             ) : (
                                 <TableRow>
                                     <TableCell colSpan={leafColumns.length} className="h-32 text-center text-muted-foreground">
-                                        {tableState.args.q ? <>No matching actionable items in {selectedModule}.{' '}
-                                            <Button type="button" variant="outline" size="sm" onClick={() => tableState.setSearch('')}>Clear filters</Button>
+                                        {tableState.args.q || tableState.hasActiveFilters ? <>No matching actionable items in {selectedModule}.{' '}
+                                            <Button type="button" variant="outline" size="sm" onClick={() => { tableState.setSearch(''); tableState.clearFilters(); }}>Clear filters</Button>
                                         </> : selectedModule ? `No actionable items tagged for ${selectedModule}.` : 'No actionable items yet.'}
                                     </TableCell>
                                 </TableRow>

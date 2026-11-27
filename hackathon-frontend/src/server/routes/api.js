@@ -31,6 +31,7 @@ import {
     getPypcsProductActionMatrixMeta,
     getPypcsProductActionMatrixRow,
     updatePypcsProductActionMatrixRow,
+    uploadPypcsProductActionMatrixEvidence,
     exportPypcsProductActionMatrix,
     getPypcsOptionReview,
     getPypcsOptionReviewMeta,
@@ -40,7 +41,7 @@ import {
 const router = express.Router();
 
 // Middleware to parse JSON bodies
-router.use(express.json());
+router.use(express.json({ limit: '35mb' }));
 
 // Mount routers for each service
 router.use(healthRouter);
@@ -77,4 +78,5 @@ router.get('/pypcs/product-action-matrix/meta', getPypcsProductActionMatrixMeta)
 router.get('/pypcs/product-action-matrix/row', getPypcsProductActionMatrixRow);
 router.get('/pypcs/product-action-matrix', getPypcsProductActionMatrix);
 router.put('/pypcs/product-action-matrix/rows', updatePypcsProductActionMatrixRow);
+router.post('/pypcs/product-action-matrix/evidence', uploadPypcsProductActionMatrixEvidence);
 export default router;

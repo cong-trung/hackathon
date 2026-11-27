@@ -3,6 +3,15 @@
 @tailwind utilities;
 @layer base {
     :root {
+        --font-scale: 1.125;
+        /* Table sizing knobs; the compact density overrides these. */
+        --table-cell-pad-y: 0.5rem;
+        /* Authored column widths are 16px-base design values: the 1/1.125 factor
+           cancels the default text scale so the default table keeps its size. */
+        --table-zoom: calc(1 / 1.125);
+        --table-data-row-h: 4rem;
+        --table-subheader-h: 4rem;
+        --row-clamp: 3;
         color-scheme: dark;
         --background: 228 18% 14%;
         --foreground: 220 15% 88%;
@@ -155,6 +164,18 @@
     }
 }
 @layer base {
+    :root[data-density='compact'] {
+        --table-cell-pad-y: 0.25rem;
+        --table-zoom: 0.8;
+        --table-data-row-h: 2.75rem;
+        --table-subheader-h: 2.5rem;
+        --row-clamp: 2;
+    }
+}
+@layer base {
+    html {
+        font-size: calc(16px * var(--font-scale, 1));
+    }
     * {
         @apply border-border;
     }
@@ -167,163 +188,183 @@
     outline: 2px solid hsl(var(--ring));
     outline-offset: -2px;
 }
-.auth-card {
-    perspective: 1600px;
+/* Auth: animated flip-card theme adapted from the LoginRadius awesome-login-pages
+   "Responsive-animated-login-signup-form" demo (MIT). The space background and the
+   card texture below are the demo's own images, used as in the original CSS. */
+.auth-page {
+    font-family: 'Poppins', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+    background-color: #1f2029;
+    background-image: url('./shared/assets/images/auth-space-bg.png');
+    /* Centre the artwork so non-16:9 windows crop evenly instead of cutting the
+       right-hand side (the character sits there) and never tile it. */
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: cover;
+    background-attachment: fixed;
 }
-.auth-card-inner {
-    display: grid;
+.auth-card-3d {
+    width: 440px;
+    max-width: 100%;
+    /* Full size on tall screens, shorter on laptops so the card stays fully visible;
+       the 490px floor still fits the taller log-in face without inner scrolling. */
+    height: clamp(490px, calc(100dvh - 230px), 540px);
+    perspective: 800px;
+}
+.auth-card-3d__wrapper {
+    position: relative;
+    width: 100%;
+    height: 100%;
     transform-style: preserve-3d;
-    transition: transform 700ms cubic-bezier(0.4, 0.2, 0.2, 1);
+    transition: transform 600ms ease-out;
 }
-.auth-card-inner--flipped {
+.auth-card-3d__wrapper--flipped {
     transform: rotateY(180deg);
 }
 .auth-face {
-    grid-area: 1 / 1;
-    min-height: 360px;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 6px;
+    -webkit-transform-style: preserve-3d;
+    transform-style: preserve-3d;
+    -webkit-backface-visibility: hidden;
     backface-visibility: hidden;
 }
 .auth-face--back {
     transform: rotateY(180deg);
 }
-.auth-brand {
-    display: none;
-    position: relative;
-    flex-direction: column;
-    overflow: hidden;
-    padding-bottom: 2rem;
-    background: linear-gradient(160deg, #1b2b62 0%, #102770 52%, #0c2056 100%);
+.auth-planks {
+    background-color: #2a2b38;
+    background-image: url('./shared/assets/images/auth-card-texture.jpg');
+    background-position: bottom center;
+    background-repeat: no-repeat;
+    background-size: 300%;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
 }
-.auth-brand::before,
-.auth-brand::after {
+.auth-scroll {
+    justify-content: safe center;
+    /* Sign-up is taller than the card on short screens, so show a slim scrollbar. */
+    scrollbar-width: thin;
+    scrollbar-color: rgba(244, 243, 245, 0.35) transparent;
+}
+.auth-scroll::-webkit-scrollbar {
+    width: 6px;
+}
+.auth-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+.auth-scroll::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: rgba(244, 243, 245, 0.3);
+}
+.auth-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(244, 243, 245, 0.5);
+}
+
+/* Backdrop glints: one dot per painted dot in auth-space-bg.png. The layer mirrors the
+   page background's cover/centre maths (both size off the viewport), so the glints stay
+   locked to the artwork instead of drifting as the window changes shape. */
+.auth-starfield {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+.auth-starfield__layer {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100vw, calc(100vh * 16 / 9));
+    height: max(100vh, calc(100vw * 9 / 16));
+    transform: translate(-50%, -50%);
+}
+.auth-starfield__dot {
+    position: absolute;
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    background: radial-gradient(
+        circle,
+        rgba(255, 255, 255, 0.98) 0%,
+        rgba(255, 255, 255, 0.5) 52%,
+        rgba(255, 255, 255, 0) 100%
+    );
+    /* The stored coordinates are dot centres, so pull the box back by half its size;
+       the twinkle repeats the translate so it scales about the same centre. */
+    transform: translate(-50%, -50%);
+    animation: auth-starfield-twinkle 3s ease-in-out infinite;
+    will-change: opacity, transform;
+}
+@keyframes auth-starfield-twinkle {
+    0%,
+    100% {
+        opacity: calc(var(--star-brightness, 0.8) * 0.35);
+        transform: translate(-50%, -50%) scale(0.75);
+    }
+    50% {
+        opacity: calc(var(--star-brightness, 0.8) * 1.6);
+        transform: translate(-50%, -50%) scale(1.35);
+    }
+}
+
+/* Login switch dot: twinkles like a star. Only box-shadow / an outer ring animate, so the
+   knob's own slide transform (translate + rotate) is left untouched. */
+.auth-star-dot {
+    position: absolute;
+    box-shadow:
+        0 0 0 1px rgba(255, 235, 167, 0.35),
+        0 0 10px 2px rgba(255, 235, 167, 0.45),
+        0 4px 10px rgba(16, 39, 112, 0.45);
+    animation: auth-star-twinkle 2.6s ease-in-out infinite;
+}
+.auth-star-dot::after {
     content: '';
     position: absolute;
+    inset: -7px;
     border-radius: 9999px;
     pointer-events: none;
+    background: radial-gradient(
+        circle,
+        transparent 52%,
+        rgba(255, 235, 167, 0.38) 64%,
+        transparent 80%
+    );
+    animation: auth-star-halo 2.6s ease-in-out infinite;
 }
-.auth-brand::before {
-    top: -32%;
-    right: -24%;
-    width: 78%;
-    aspect-ratio: 1;
-    background: radial-gradient(circle, rgba(255, 235, 167, 0.24) 0%, transparent 68%);
-}
-.auth-brand::after {
-    bottom: -42%;
-    left: -26%;
-    width: 84%;
-    aspect-ratio: 1;
-    background: radial-gradient(circle, rgba(120, 148, 255, 0.32) 0%, transparent 70%);
-}
-.auth-brand__art {
-    position: relative;
-    width: 86%;
-    max-height: 235px;
-    margin: auto auto 0;
-}
-@media (min-width: 768px) {
-    .auth-brand {
-        display: flex;
-    }
-}
-.auth-aurora {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-}
-.auth-grid {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(rgba(244, 243, 245, 0.055) 1px, transparent 1.5px);
-    background-size: 28px 28px;
-    -webkit-mask-image: radial-gradient(ellipse at center, #000 25%, transparent 76%);
-    mask-image: radial-gradient(ellipse at center, #000 25%, transparent 76%);
-}
-.auth-orb {
-    position: absolute;
-    border-radius: 9999px;
-    filter: blur(84px);
-    opacity: 0.6;
-    will-change: transform;
-}
-.auth-orb--one {
-    width: 48vmax;
-    height: 48vmax;
-    left: -14vmax;
-    top: -16vmax;
-    background: radial-gradient(circle, hsl(225 78% 42%) 0%, transparent 70%);
-    animation: auth-drift-1 24s ease-in-out infinite;
-}
-.auth-orb--two {
-    width: 42vmax;
-    height: 42vmax;
-    right: -12vmax;
-    bottom: -14vmax;
-    background: radial-gradient(circle, hsla(46 100% 62% / 0.55) 0%, transparent 70%);
-    animation: auth-drift-2 28s ease-in-out infinite;
-}
-.auth-orb--three {
-    width: 34vmax;
-    height: 34vmax;
-    left: 32%;
-    top: 18%;
-    background: radial-gradient(circle, hsla(240 48% 46% / 0.6) 0%, transparent 72%);
-    animation: auth-drift-3 32s ease-in-out infinite;
-}
-.auth-spark {
-    position: absolute;
-    bottom: -12px;
-    width: 5px;
-    height: 5px;
-    border-radius: 9999px;
-    background: #ffeba7;
-    box-shadow: 0 0 12px 2px rgba(255, 235, 167, 0.7);
-    opacity: 0;
-    animation: auth-rise linear infinite;
-}
-.auth-spark--a { left: 12%; animation-duration: 17s; }
-.auth-spark--b { left: 27%; width: 7px; height: 7px; animation-duration: 23s; animation-delay: 2.5s; }
-.auth-spark--c { left: 46%; width: 4px; height: 4px; animation-duration: 19s; animation-delay: 5s; }
-.auth-spark--d { left: 63%; width: 6px; height: 6px; animation-duration: 25s; animation-delay: 1s; }
-.auth-spark--e { left: 79%; width: 4px; height: 4px; animation-duration: 21s; animation-delay: 4s; }
-.auth-spark--f { left: 90%; width: 6px; height: 6px; animation-duration: 27s; animation-delay: 6.5s; }
-@keyframes auth-drift-1 {
-    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-    50% { transform: translate3d(3vmax, -2.5vmax, 0) scale(1.08); }
-}
-@keyframes auth-drift-2 {
-    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-    50% { transform: translate3d(-3vmax, -3vmax, 0) scale(1.06); }
-}
-@keyframes auth-drift-3 {
-    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-    50% { transform: translate3d(2.5vmax, 2vmax, 0) scale(1.1); }
-}
-@keyframes auth-rise {
-    0% {
-        transform: translateY(0) translateX(0) scale(0.5);
-        opacity: 0;
-    }
-    12% {
-        opacity: 0.9;
-    }
-    85% {
-        opacity: 0.5;
-    }
+@keyframes auth-star-twinkle {
+    0%,
     100% {
-        transform: translateY(-108vh) translateX(2.5vmax) scale(1.1);
-        opacity: 0;
+        box-shadow:
+            0 0 0 1px rgba(255, 235, 167, 0.3),
+            0 0 8px 1px rgba(255, 235, 167, 0.35),
+            0 4px 10px rgba(16, 39, 112, 0.45);
+    }
+    50% {
+        box-shadow:
+            0 0 0 1px rgba(255, 235, 167, 0.6),
+            0 0 18px 5px rgba(255, 235, 167, 0.75),
+            0 4px 10px rgba(16, 39, 112, 0.45);
+    }
+}
+@keyframes auth-star-halo {
+    0%,
+    100% {
+        opacity: 0.15;
+        transform: scale(0.85);
+    }
+    50% {
+        opacity: 0.75;
+        transform: scale(1.12);
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    .auth-card-inner {
+    .auth-card-3d__wrapper {
         transition: none;
     }
-    .auth-orb,
-    .auth-spark {
+    .auth-star-dot,
+    .auth-star-dot::after,
+    .auth-starfield__dot {
         animation: none;
-        opacity: 0.35;
     }
 }
 .pypcs-matrix-tab {
@@ -394,14 +435,14 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: hsl(var(--muted-foreground));
     margin-top: 4px;
 }
 
 .pypcs-description {
     margin-top: 6px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: hsl(var(--muted-foreground));
 }
 
@@ -423,7 +464,7 @@
 .pypcs-error {
     margin-top: 4px;
     color: hsl(var(--destructive));
-    font-size: 12px;
+    font-size: 0.75rem;
 }
 
 .pypcs-actions {

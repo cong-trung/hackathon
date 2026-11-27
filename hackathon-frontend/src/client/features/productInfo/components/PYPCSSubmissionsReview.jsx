@@ -456,6 +456,24 @@ export default function PYPCSSubmissionsReview({
                             selectedDetail.submission?.selected_modules || []
                         ).join(', ')}
                     </div>
+
+                    {selectedDetail.submission?.previous_id ? (
+                        <div>
+                            <span className="font-medium">Revision of:</span>{' '}
+                            <span className="break-all font-mono text-xs">
+                                {selectedDetail.submission.previous_id}
+                            </span>
+                        </div>
+                    ) : null}
+
+                    {selectedDetail.superseded_by ? (
+                        <div className="text-status-warning-foreground">
+                            <span className="font-medium">Superseded by:</span>{' '}
+                            <span className="break-all font-mono text-xs">
+                                {selectedDetail.superseded_by}
+                            </span>
+                        </div>
+                    ) : null}
                 </div>
 
                 {hasCells ? renderMatrixDetail() : null}
@@ -573,15 +591,33 @@ export default function PYPCSSubmissionsReview({
                                 >
                                     <td className="border-b border-r border-table-border p-3">{item.created_at}</td>
                                     <td className="border-b border-r border-table-border p-3">
-                                        <span
-                                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                                                isDraft ? 'bg-status-warning text-status-warning-foreground'
-                                                    : item.status === 'waiting_me' ? 'bg-status-info text-status-info-foreground'
-                                                        : 'bg-status-success text-status-success-foreground'
-                                            }`}
-                                        >
-                                            {statusLabels[item.status] || item.status}
-                                        </span>
+                                        <div className="flex flex-col items-start gap-1">
+                                            <span
+                                                className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                                                    isDraft ? 'bg-status-warning text-status-warning-foreground'
+                                                        : item.status === 'waiting_me' ? 'bg-status-info text-status-info-foreground'
+                                                            : 'bg-status-success text-status-success-foreground'
+                                                }`}
+                                            >
+                                                {statusLabels[item.status] || item.status}
+                                            </span>
+                                            {item.superseded_by ? (
+                                                <span
+                                                    className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+                                                    title={`Superseded by ${item.superseded_by}`}
+                                                >
+                                                    Superseded
+                                                </span>
+                                            ) : null}
+                                            {item.previous_id ? (
+                                                <span
+                                                    className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+                                                    title={`Revision of ${item.previous_id}`}
+                                                >
+                                                    Rev of {item.previous_id.slice(0, 8)}
+                                                </span>
+                                            ) : null}
+                                        </div>
                                     </td>
                                     <td className="border-b border-r border-table-border p-3">{item.product_name}</td>
                                     <td className="border-b border-r border-table-border p-3">{displayAnswer('prodgroup3', item.prodgroup3)}</td>

@@ -95,7 +95,7 @@ const tips = [
 
 function Kbd({ children }) {
     return (
-        <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+        <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">
             {children}
         </kbd>
     );

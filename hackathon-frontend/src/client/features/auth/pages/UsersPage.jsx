@@ -14,12 +14,14 @@ import {
 import { authErrorMessage, loginPath, roleLabels, useAuth } from '@/shared/hooks/useAuth';
 import { userColumns } from './columns';
 import ActivityTab from './ActivityTab';
+import DashboardTab from './DashboardTab';
 
 export default function UsersPage() {
     const { user, isLoading, isAdmin } = useAuth();
     const location = useLocation();
     const [searchParams] = useSearchParams();
-    const activeTab = searchParams.get('tab') === 'activity' ? 'activity' : 'users';
+    const requestedTab = searchParams.get('tab');
+    const activeTab = ['activity', 'dashboard'].includes(requestedTab) ? requestedTab : 'users';
     const metaQuery = useGetUsersMetaQuery(undefined, { skip: !isAdmin || activeTab !== 'users' });
     const tabs = (metaQuery.data?.tabs ?? []).map((tab) => ({ ...tab, label: tab.key[0].toUpperCase() + tab.key.slice(1) }));
     const requestedStatus = searchParams.get('status');
@@ -60,9 +62,10 @@ export default function UsersPage() {
     return <main className="mx-auto w-full max-w-6xl space-y-5">
         <header><h1 className="text-2xl font-semibold">Users</h1>
             <p className="text-sm text-muted-foreground">Review requests and manage access.</p></header>
-        <LazyTabs tabs={[{ key: 'users', label: 'Users' }, { key: 'activity', label: 'Activity' }]}
+        <LazyTabs tabs={[{ key: 'users', label: 'Users' }, { key: 'activity', label: 'Activity' }, { key: 'dashboard', label: 'Dashboard' }]}
             activeKey={activeTab} onChange={() => setError('')} renderPanel={(panel) => panel === 'activity'
                 ? <ActivityTab active />
+                : panel === 'dashboard' ? <DashboardTab active />
                 : <>
                     {metaQuery.isError && <div role="alert"><p>{authErrorMessage(metaQuery.error)}</p><Button variant="outline" onClick={metaQuery.refetch}>Retry</Button></div>}
                     <LazyTabs tabs={tabs} activeKey={status} urlParam="status" loading={!metaQuery.data}

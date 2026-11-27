@@ -19,6 +19,17 @@ export const getAdminChanges = async (req, res) => {
     }
 };
 
+export const getAdminChangesStats = async (req, res) => {
+    try {
+        const result = await forwardRequest('/admin/changes/stats', req);
+        res.json(result);
+    } catch (error) {
+        console.error('Error fetching admin change stats:', error);
+        const parsedError = parseError(error);
+        res.status(parsedError.status).json(parsedError.body);
+    }
+};
+
 export const exportAdminChangesCsv = async (req, res) => {
     try {
         const queryString = new URLSearchParams(req.query).toString();

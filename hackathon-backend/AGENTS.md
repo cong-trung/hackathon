@@ -43,6 +43,12 @@ No test suite or lint config exists yet.
 - `data/View2/PYPCS_ActionItems.csv` (View 2) uses `nbr` as its key; applicability fields mirror
   PYPCS_Questions `question_id`s and are `|`-joined, with `All`/`NA`/`Multiple` semantics.
   Action items support add/edit only through the `/pypcs/action-items` endpoints; delete is admin-only via `DELETE /pypcs/action-items/{nbr}`.
+- View 2/View 3 page endpoints accept DataTable column filters as `f__<column>=<value>` query
+  params (`|` joins multi-values): action items support text (contains) and list-membership columns
+  plus `f__updated_at` (`preset:30d`, `YYYY-MM-DD`, `A..B`, `from:`/`to:`); the matrix supports
+  text attributes, `f__module_group`, `f__completion` (`<100`, `=100`, ...) and `f__action-<nbr>`
+  status filters (blank cells read as `Pending`; only rows where the action applies). Unknown
+  columns or invalid values return 422; filters apply only with `view=page`.
 - [app/services/chat_service.py](app/services/chat_service.py) — `get_nyra_client()` and the
   `CHAT_SYSTEM_PROMPT` (project context + brevity/grounding rules) for the AI chat endpoints.
 - [app/services/chat_context.py](app/services/chat_context.py) — compact cached data snapshot
@@ -103,6 +109,18 @@ No test suite or lint config exists yet.
   `All`, or only-`NA` action packages and blank product packages produce no suggestion.
 - View 3 rows expose `decision_state` (`draft`/`final`); legacy nonblank decisions default to `final`,
   and rebuilds preserve it while export includes it. PUT `mode` defaults to `final`; final statuses require comments, drafts allow optional comments, and blank draft cells clear.
+- View 3 review statuses are `Yes`, `Pending`, `NoGo`, and `NA` (legacy `Y`/`N`/`N-Reviewed` values map on read;
+  cells with no saved decision read and export as `Pending`; the UI has no separate not-reviewed option);
+  final `NoGo` requires at least one evidence file, uploaded via `POST /pypcs/product-action-matrix/evidence` and stored
+  under `QUALITY_MATRIX_EVIDENCE_DIR` (env; defaults to the TE Quality share) in one folder per product. Page responses add
+  per-row `completion` and tab-level `overall` rates = (Yes + No Go) / (applicable actions - NA).
+- Final PYPCS submissions are immutable. Saving a final ticket again creates a linked revision: a new
+  `submission_id`, cells carried from the old ticket, and `previous_id` = the old ticket id (the token to
+  follow the chain); only admins may create revisions. The original row stays `final` and gains a history
+  entry (`action=revise`, reason `Superseded by <new-id>`); the change log records `previous_id` on the new
+  ticket; the save response returns `{"message": "revised", "submission_id": <new>, "previous_id": <old>}`.
+  List and detail payloads expose `previous_id` plus derived `superseded_by`. Resaving a final ticket sends
+  no notification mail; a revision later finalized through draft->final notifies once, like any draft->final save.
 
 ## Data Layout and Migration
 
@@ -111,6 +129,8 @@ No test suite or lint config exists yet.
   atomic replacement. Never expose `password_hash` in API responses.
 - Quality Matrix submissions and slim cells live under `data/QualityMatrix/`; modules,
   questions, question/module mappings, and operation steps live under `data/QualityMatrix/Settings/`.
+  Submission rows carry an optional `previous_id` column (blank for non-revisions) linking a revision to
+  the ticket it superseded; in-place saves carry it forward.
 - Cells have exactly `submission_id, question_id, module_key, role, answer, updated_at,
   updated_by`. Blank `module_key` marks a submission-wide legacy answer. Matrix saves preserve
   these rows; deleting a submission removes them.

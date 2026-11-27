@@ -67,6 +67,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(concurrency, "DATA_DIR", data_dir)
     monkeypatch.setattr(generic_csv, "DATA_DIR", data_dir)
     monkeypatch.setattr(matrix_service, "DATA_DIR", data_dir)
+    monkeypatch.setattr(matrix_service, "EVIDENCE_DIR", tmp_path / "evidence")
     monkeypatch.setattr(auth, "USER_FILE", user_file)
     monkeypatch.setattr(auth, "AUDIT_FILE", data_dir / "Auth" / "AuditLog.csv")
     monkeypatch.setattr(auth_router, "USER_FILE", user_file, raising=False)
@@ -75,6 +76,7 @@ def env(tmp_path, monkeypatch):
 
     client = TestClient(app)
     client.data_dir = data_dir
+    client.evidence_dir = tmp_path / "evidence"
     yield client, auth
     client.close()
     matrix_service.invalidate_product_action_matrix_cache()
@@ -183,7 +185,10 @@ def test_matrix_page_paging_and_total(env):
     full = client.get(MATRIX, params={"module_group": group}).json()
 
     first = client.get(MATRIX, params={"view": "page", "module_group": group, "limit": 2}).json()
-    assert set(first) == {"module_group", "actions", "items", "total", "limit", "offset"}
+    assert set(first) == {
+        "module_group", "actions", "overall", "action_stats", "items", "total", "limit",
+        "offset",
+    }
     assert first["module_group"] == group
     assert first["total"] == len(full["rows"]) == _largest_group(meta)["count"]
     assert first["limit"] == 2 and first["offset"] == 0
@@ -318,7 +323,7 @@ def test_matrix_reviewed_and_draft_rows_after_edits(env):
     rows = client.get(MATRIX).json()["rows"][:2]
     for row, mode in zip(rows, ("final", "draft")):
         cells = [
-            {"action_nbr": int(nbr), "status": "Y", "comment": "ok"} for nbr in row["cells"]
+            {"action_nbr": int(nbr), "status": "Yes", "comment": "ok"} for nbr in row["cells"]
         ]
         response = client.put(
             f"{MATRIX}/rows",
@@ -558,6 +563,7 @@ def test_submissions_without_new_params_is_unchanged(env):
     assert set(body["items"][0]) == {
         "submission_id", "created_at", "submitted_by", "role", "selected_modules",
         "product_name", "prodgroup3", "operation", "answer_count", "status", "updated_at",
+        "previous_id", "superseded_by",
         "can_edit", "can_final", "can_submit_ti", "can_delete",
     }
     stamps = [item["created_at"] for item in body["items"]]
@@ -1008,9 +1014,12 @@ def test_users_meta_route_not_shadowed(env):
 SUMMARY_ROW_KEYS = {
     "product_key", "product_name", "prodgroup3", "module_group", "module_keys", "operations",
     "submission_status", "package", "bare_die_lid", "segment", "fab_technology",
-    "review_status", "can_edit", "cells",
+    "review_status", "completion", "can_edit", "cells",
 }
-SUMMARY_CELL_KEYS = {"status", "decision_state", "comment", "updated_by", "updated_at"}
+SUMMARY_CELL_KEYS = {
+    "status", "decision_state", "comment", "evidence", "updated_by", "updated_at",
+    "not_applicable",
+}
 
 
 def _put_long_comment(client, auth, row, action_nbr, comment):
@@ -1019,7 +1028,7 @@ def _put_long_comment(client, auth, row, action_nbr, comment):
         json={
             "product_key": row["product_key"],
             "module_group": row["module_group"],
-            "cells": [{"action_nbr": int(action_nbr), "status": "Y", "comment": comment}],
+            "cells": [{"action_nbr": int(action_nbr), "status": "Yes", "comment": comment}],
         },
         headers=_headers(auth, "admin1"),
     )
@@ -1129,3 +1138,343 @@ def test_matrix_row_detail_not_found_and_validation(env):
     assert client.get(f"{MATRIX}/row", params={"module_group": good["module_group"]}).status_code == 422
     assert client.get(f"{MATRIX}/row", params={"product_key": good["product_key"]}).status_code == 422
     assert client.get(f"{MATRIX}/row", params={**good, "product_key": ""}).status_code == 422
+
+
+def test_matrix_legacy_status_mapping():
+    from app.services.product_action_matrix_service import _decision_values
+
+    assert _decision_values({"status": "Y"})["status"] == "Yes"
+    assert _decision_values({"status": "N"})["status"] == "Pending"
+    assert _decision_values({"status": "N-reviewed"})["status"] == "NoGo"
+    assert _decision_values({"status": "NA"})["status"] == "NA"
+    assert _decision_values({"status": ""})["status"] == ""
+
+
+def _any_matrix_row(client):
+    return client.get(MATRIX).json()["rows"][0]
+
+
+def test_matrix_new_statuses_completion_and_overall(env):
+    client, auth = env
+    admin = _headers(auth, "admin1")
+    row = _any_matrix_row(client)
+    nbrs = sorted(int(nbr) for nbr in row["cells"])
+    assert nbrs
+    cells = [{"action_nbr": nbrs[0], "status": "Yes", "comment": "applied"}]
+    cells += [
+        {"action_nbr": nbr, "status": "NA", "comment": "not applicable"}
+        for nbr in nbrs[1:]
+    ]
+    response = client.put(
+        f"{MATRIX}/rows",
+        json={
+            "product_key": row["product_key"],
+            "module_group": row["module_group"],
+            "mode": "final",
+            "cells": cells,
+        },
+        headers=admin,
+    )
+    assert response.status_code == 200, response.text
+
+    page = client.get(MATRIX, params={"view": "page", "limit": 200}).json()
+    assert set(page["overall"]) == {
+        "completion_pct", "proliferation_pct", "decided", "yes", "applicable",
+    }
+    item = next(
+        entry
+        for entry in page["items"]
+        if entry["product_key"] == row["product_key"]
+        and entry["module_group"] == row["module_group"]
+    )
+    assert item["completion"]["pct"] == 100
+    assert item["completion"]["yes"] == 1
+    assert item["cells"][str(nbrs[0])]["status"] == "Yes"
+    assert item["cells"][str(nbrs[1])]["status"] == "NA"
+    assert page["overall"]["proliferation_pct"] is not None
+
+    sorted_page = client.get(
+        MATRIX,
+        params={"view": "page", "limit": 200, "sort": "completion", "dir": "desc"},
+    ).json()
+    pcts = [
+        entry["completion"]["pct"]
+        for entry in sorted_page["items"]
+        if entry["completion"]["pct"] is not None
+    ]
+    assert pcts == sorted(pcts, reverse=True)
+    assert sorted_page["items"][0]["completion"]["pct"] == 100
+
+
+def test_matrix_unknown_status_rejected(env):
+    client, auth = env
+    row = _any_matrix_row(client)
+    nbr = int(next(iter(row["cells"])))
+    response = client.put(
+        f"{MATRIX}/rows",
+        json={
+            "product_key": row["product_key"],
+            "module_group": row["module_group"],
+            "mode": "final",
+            "cells": [{"action_nbr": nbr, "status": "Y", "comment": "old code"}],
+        },
+        headers=_headers(auth, "admin1"),
+    )
+    assert response.status_code == 422
+    assert "status must be" in response.text
+
+
+def test_matrix_nogo_requires_evidence(env):
+    client, auth = env
+    admin = _headers(auth, "admin1")
+    row = _any_matrix_row(client)
+    nbr = int(next(iter(row["cells"])))
+    base = {
+        "product_key": row["product_key"],
+        "module_group": row["module_group"],
+        "mode": "final",
+    }
+    missing = client.put(
+        f"{MATRIX}/rows",
+        json={**base, "cells": [{"action_nbr": nbr, "status": "NoGo", "comment": "approved"}]},
+        headers=admin,
+    )
+    assert missing.status_code == 422
+    assert "Evidence is required" in missing.text
+
+    ok = client.put(
+        f"{MATRIX}/rows",
+        json={
+            **base,
+            "cells": [
+                {
+                    "action_nbr": nbr,
+                    "status": "NoGo",
+                    "comment": "approved",
+                    "evidence": ["approval.pdf"],
+                }
+            ],
+        },
+        headers=admin,
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["cells"][str(nbr)]["evidence"] == ["approval.pdf"]
+
+    draft = client.put(
+        f"{MATRIX}/rows",
+        json={
+            **base,
+            "mode": "draft",
+            "cells": [{"action_nbr": nbr, "status": "NoGo", "comment": ""}],
+        },
+        headers=admin,
+    )
+    assert draft.status_code == 200, draft.text
+
+
+def test_matrix_evidence_upload_saves_file(env):
+    client, auth = env
+    import base64 as b64
+
+    row = _any_matrix_row(client)
+    nbr = int(next(iter(row["cells"])))
+    response = client.post(
+        f"{MATRIX}/evidence",
+        json={
+            "product_key": row["product_key"],
+            "module_group": row["module_group"],
+            "action_nbr": nbr,
+            "filename": "approval.pdf",
+            "content_base64": b64.b64encode(b"evidence-bytes").decode(),
+        },
+        headers=_headers(auth, "admin1"),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["filename"] == "approval.pdf"
+    stored = Path(body["path"])
+    assert stored.parent == Path(body["folder"])
+    assert stored.read_bytes() == b"evidence-bytes"
+    assert Path(client.evidence_dir) in stored.parents
+
+    second = client.post(
+        f"{MATRIX}/evidence",
+        json={
+            "product_key": row["product_key"],
+            "module_group": row["module_group"],
+            "action_nbr": nbr,
+            "filename": "approval.pdf",
+            "content_base64": b64.b64encode(b"evidence-bytes-2").decode(),
+        },
+        headers=_headers(auth, "admin1"),
+    )
+    assert second.json()["filename"] == "approval (2).pdf"
+
+    anonymous = client.post(
+        f"{MATRIX}/evidence",
+        json={
+            "product_key": row["product_key"],
+            "module_group": row["module_group"],
+            "action_nbr": nbr,
+            "filename": "x.pdf",
+            "content_base64": b64.b64encode(b"x").decode(),
+        },
+    )
+    assert anonymous.status_code == 401
+
+    bad = client.post(
+        f"{MATRIX}/evidence",
+        json={
+            "product_key": row["product_key"],
+            "module_group": row["module_group"],
+            "action_nbr": nbr,
+            "filename": "x.pdf",
+            "content_base64": "not-base64!!",
+        },
+        headers=_headers(auth, "admin1"),
+    )
+    assert bad.status_code == 422
+
+
+# --- Column header filters (f__<column> params) ------------------------------
+
+
+def test_matrix_page_column_filters(env):
+    client, auth = env
+    _owned_submission(client, auth)
+    base = client.get(MATRIX, params={"view": "page", "limit": 200}).json()
+    items = base["items"]
+    assert items
+
+    target = items[0]
+    needle = target["product_name"].casefold()[:10]
+    by_name = client.get(
+        MATRIX, params={"view": "page", "limit": 200, "f__product_name": needle}
+    ).json()
+    assert target["product_key"] in {row["product_key"] for row in by_name["items"]}
+    assert all(needle in row["product_name"].casefold() for row in by_name["items"])
+
+    group = target["module_group"]
+    by_group = client.get(
+        MATRIX, params={"view": "page", "limit": 200, "f__module_group": group}
+    ).json()
+    assert by_group["items"]
+    assert all(row["module_group"].casefold() == group.casefold() for row in by_group["items"])
+
+    full = client.get(
+        MATRIX, params={"view": "page", "limit": 200, "f__completion": "=100"}
+    ).json()
+    assert all((row.get("completion") or {}).get("pct") == 100 for row in full["items"])
+    under = client.get(
+        MATRIX, params={"view": "page", "limit": 200, "f__completion": "<100"}
+    ).json()
+    assert all(
+        (row.get("completion") or {}).get("pct") is not None
+        and row["completion"]["pct"] < 100
+        for row in under["items"]
+    )
+    none = client.get(
+        MATRIX, params={"view": "page", "limit": 200, "f__product_name": "zz-no-such-xyz"}
+    ).json()
+    assert none["total"] == 0 and none["items"] == []
+
+    action = base["actions"][0]
+    action_filter = f"f__action-{action['nbr']}"
+    group_keys = {str(module).casefold() for module in action["modules"]}
+    pending = client.get(
+        MATRIX, params={"view": "page", "limit": 200, action_filter: "Pending"}
+    ).json()
+    expected_pending = sum(
+        1 for row in items if row["module_group"].casefold() in group_keys
+    )
+    assert pending["total"] == expected_pending
+    for row in pending["items"]:
+        assert row["module_group"].casefold() in group_keys
+        cell = (row.get("cells") or {}).get(str(action["nbr"])) or {}
+        assert (cell.get("status") or "Pending") == "Pending"
+    decided = client.get(
+        MATRIX, params={"view": "page", "limit": 200, action_filter: "Yes"}
+    ).json()
+    for row in decided["items"]:
+        cell = (row.get("cells") or {}).get(str(action["nbr"])) or {}
+        assert cell.get("status") == "Yes"
+
+    by_group_sort = client.get(
+        MATRIX, params={"view": "page", "limit": 200, "sort": "module_group", "dir": "desc"}
+    ).json()["items"]
+    groups = [_natural(row["module_group"]) for row in by_group_sort]
+    assert groups == sorted(groups, reverse=True)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"f__bogus": "x"},
+        {"f__completion": "abc"},
+        {"f__action-1": "Maybe"},
+    ],
+)
+def test_matrix_page_column_filter_validation(env, params):
+    client, _auth = env
+    assert client.get(MATRIX, params={"view": "page", **params}).status_code == 422
+
+
+def test_action_items_page_column_filters(env):
+    client, _auth = env
+    full = client.get(ACTION_ITEMS).json()["items"]
+    page_params = {"view": "page", "limit": 200}
+
+    owner_item = next(item for item in full if item["owner"].strip())
+    needle = owner_item["owner"].strip()[:3].casefold()
+    by_owner = client.get(ACTION_ITEMS, params={**page_params, "f__owner": needle}).json()
+    assert owner_item["nbr"] in {item["nbr"] for item in by_owner["items"]}
+    assert all(needle in item["owner"].casefold() for item in by_owner["items"])
+
+    module_item = next(item for item in full if item["module"])
+    module = module_item["module"][0]
+    by_module = client.get(ACTION_ITEMS, params={**page_params, "f__module": module}).json()
+    assert module_item["nbr"] in {item["nbr"] for item in by_module["items"]}
+    assert all(
+        module.casefold() in {value.casefold() for value in item["module"]}
+        for item in by_module["items"]
+    )
+
+    na_packages = client.get(ACTION_ITEMS, params={**page_params, "f__package": "NA"}).json()
+    assert all("NA" in item["package"] for item in na_packages["items"])
+
+    stem = next(item for item in full if item["actionable_item"].strip())
+    stem_needle = stem["actionable_item"].strip()[:12].casefold()
+    by_stem = client.get(
+        ACTION_ITEMS, params={**page_params, "f__actionable_item": stem_needle}
+    ).json()
+    assert stem["nbr"] in {item["nbr"] for item in by_stem["items"]}
+    assert all(stem_needle in item["actionable_item"].casefold() for item in by_stem["items"])
+
+    stamp_item = next(item for item in full if item["updated_at"])
+    day = stamp_item["updated_at"][:10]
+    by_day = client.get(ACTION_ITEMS, params={**page_params, "f__updated_at": day}).json()
+    assert stamp_item["nbr"] in {item["nbr"] for item in by_day["items"]}
+    assert all(item["updated_at"][:10] == day for item in by_day["items"])
+
+    recent = client.get(
+        ACTION_ITEMS, params={**page_params, "f__updated_at": "preset:3650d"}
+    ).json()
+    assert stamp_item["nbr"] in {item["nbr"] for item in recent["items"]}
+
+    sorted_rows = client.get(
+        ACTION_ITEMS, params={**page_params, "sort": "scenario", "dir": "asc"}
+    ).json()["items"]
+    values = [str(item["scenario"]).casefold() for item in sorted_rows]
+    assert [_natural(value) for value in values] == sorted(_natural(value) for value in values)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"f__bogus": "x"},
+        {"f__updated_at": "not-a-date"},
+    ],
+)
+def test_action_items_page_column_filter_validation(env, params):
+    client, _auth = env
+    assert client.get(ACTION_ITEMS, params={"view": "page", **params}).status_code == 422

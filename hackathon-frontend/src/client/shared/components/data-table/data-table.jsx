@@ -115,7 +115,8 @@ function DataTable({
                                     data-state={
                                         row.getIsSelected() && 'selected'
                                     }
-                                    className="transition-colors hover:bg-muted border-b h-16"
+                                    className="transition-colors hover:bg-muted border-b"
+                                    style={{ height: 'var(--table-data-row-h)' }}
                                 >
                                     {row.getVisibleCells().map((cell) => (
                                         <TableCell key={cell.id}>

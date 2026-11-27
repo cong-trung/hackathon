@@ -3,9 +3,11 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { loginPath, useAuth } from '@/shared/hooks/useAuth';
 import { flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
-import { ArrowDown, ArrowDownUp, ArrowUp, CircleAlert, CircleCheck, DownloadIcon, PencilIcon, PencilLine, SearchIcon } from 'lucide-react';
+import { DownloadIcon, Paperclip, PencilIcon, SearchIcon } from 'lucide-react';
 
 import { useGetProductActionMatrixMetaQuery, useGetProductActionMatrixPageQuery, useGetProductActionMatrixRowQuery } from '@/app/api/productActionMatrixApi';
+import ActiveFilters from '@/shared/components/data-table/active-filters';
+import ColumnHeaderMenu from '@/shared/components/data-table/column-header-menu';
 import ServerPagination from '@/shared/components/data-table/ServerPagination';
 import LazyTabs from '@/shared/components/lazy-tabs/LazyTabs';
 import useServerTable from '@/shared/hooks/useServerTable';
@@ -35,6 +37,12 @@ const attributes = [
     ['fab_technology', 'Fab Technology', 160],
 ];
 const stickyColumns = new Set(['product_name', 'prodgroup3', 'module_group']);
+const statusFilterOptions = [
+    { label: 'Yes', value: 'Yes' },
+    { label: 'Pending (CP)', value: 'Pending' },
+    { label: 'No Go with approval', value: 'NoGo' },
+    { label: 'NA', value: 'NA' },
+];
 
 function stickyClass(column, header = false) {
     if (!stickyColumns.has(column.id)) return '';
@@ -43,13 +51,17 @@ function stickyClass(column, header = false) {
     return `sticky ${header ? 'z-30 bg-table-header' : 'z-10 bg-table-frozen group-hover:bg-table-hover'} ${edge}`;
 }
 
+// Table geometry is authored in px, so multiply by the app text scale to keep
+// columns, sticky offsets and wrapping in step with the chosen text size.
+const scaled = (value) => `calc(${value}px * var(--font-scale, 1) * var(--table-zoom, 1))`;
+
 function columnStyle(column) {
-    const width = column.getSize();
+    const width = scaled(column.getSize());
     return {
         width,
         minWidth: width,
         maxWidth: width,
-        ...(stickyColumns.has(column.id) ? { left: column.getStart() } : {}),
+        ...(stickyColumns.has(column.id) ? { left: scaled(column.getStart()) } : {}),
     };
 }
 
@@ -62,18 +74,51 @@ function applicableActions(row, actions) {
         module.toLowerCase() === row.module_group?.toLowerCase()));
 }
 
-const reviewBadges = {
-    needs_review: { label: 'Needs review', Icon: CircleAlert, color: 'border-status-warning-foreground bg-status-warning text-status-warning-foreground' },
-    draft: { label: 'In draft', Icon: PencilLine, color: 'border-status-info-foreground bg-status-info text-status-info-foreground' },
-    reviewed: { label: 'Reviewed', Icon: CircleCheck, color: 'border-status-success-foreground bg-status-success text-status-success-foreground' },
-};
+function formatRate(pct) {
+    return pct == null ? '—' : `${pct}%`;
+}
 
-function ReviewStatusCell({ row }) {
-    const { label, Icon, color } = reviewBadges[row.original.review_status] ?? reviewBadges.needs_review;
+function rateColor(pct) {
+    if (pct == null) return 'text-muted-foreground';
+    return pct >= 100 ? 'text-status-success-foreground' : 'text-status-warning-foreground';
+}
+
+function CompletionCell({ row }) {
+    const completion = row.original.completion;
+    if (completion?.pct == null) {
+        return <span className="text-muted-foreground">—</span>;
+    }
+    const color = completion.pct >= 100
+        ? 'border-status-success-foreground bg-status-success text-status-success-foreground'
+        : 'border-status-warning-foreground bg-status-warning text-status-warning-foreground';
+    const pending = Math.max(completion.applicable - completion.decided, 0);
+    const breakdown = `${completion.yes} Yes · ${completion.decided - completion.yes} No Go · ${pending} Pending · ${completion.na} NA`;
     return (
-        <Badge variant="outline" className={`gap-1 whitespace-nowrap px-1.5 py-0.5 text-[11px] ${color}`}>
-            <Icon aria-hidden="true" className="size-3 shrink-0" />
-            {label}
+        <Badge variant="outline" className={`whitespace-nowrap px-1.5 py-0.5 text-[0.6875rem] ${color}`}
+            title={`Completion ${completion.pct}% (${breakdown})`}
+            aria-label={`${row.original.product_name}: ${completion.pct}% complete (${breakdown})`}>
+            {completion.pct}%
+        </Badge>
+    );
+}
+
+// One token per action column: Proliferation = Yes / (products the action applies to - NA).
+function ActionProliferation({ stats }) {
+    if (!stats) return null;
+    const pct = stats.proliferation_pct;
+    const pending = Math.max(stats.applicable - stats.decided, 0);
+    const breakdown = `${stats.yes} Yes \u00b7 ${stats.decided - stats.yes} No Go \u00b7 ${pending} Pending \u00b7 ${stats.na} NA`;
+    const formula = `Yes / (products - NA) = ${stats.yes} / (${stats.checked} - ${stats.na})`;
+    const color = pct != null && pct >= 100
+        ? 'border-status-success-foreground bg-status-success text-status-success-foreground'
+        : 'border-status-warning-foreground bg-status-warning text-status-warning-foreground';
+    return (
+        <Badge variant="outline"
+            className={`whitespace-nowrap px-1 py-0 text-[0.625rem] font-semibold ${pct == null ? 'text-muted-foreground' : color}`}
+            title={`Proliferation ${pct == null ? 'n/a' : `${pct}%`} - ${formula} (${breakdown})`}
+            aria-label={`Proliferation ${pct == null ? 'not applicable' : `${pct} percent`}: ${stats.yes} of ${stats.applicable} applicable products. ${breakdown}`}>
+            {pct == null ? '\u2014' : `${pct}%`}
+            {stats.applicable ? <span className="ml-1 font-normal opacity-80">{stats.yes}/{stats.applicable}</span> : null}
         </Badge>
     );
 }
@@ -83,7 +128,7 @@ function ProductCell({ row, table }) {
         <div className="min-w-0">
             <div className="flex items-start gap-1">
                 <span className="min-w-0 break-words font-semibold">{row.original.product_name || 'Unnamed product'}</span>
-                {row.original.submission_status === 'draft' && <Badge variant="outline" className="shrink-0 text-[10px]">Draft</Badge>}
+                {row.original.submission_status === 'draft' && <Badge variant="outline" className="shrink-0 text-[0.625rem]">Draft</Badge>}
             </div>
             {table.options.meta.canEdit && row.original.can_edit && applicableActions(row.original, table.options.meta.actions).length > 0 && <Button variant="outline" size="sm" type="button" className="mt-1 h-7 gap-1 px-2 text-xs"
                 onClick={() => table.options.meta.onEdit(row.original, null)}
@@ -114,34 +159,69 @@ function AttributeCell({ getValue }) {
     return <span className="break-words">{displayValue(getValue())}</span>;
 }
 
+const STATUS_LABELS = {
+    Yes: 'Yes',
+    Pending: 'Pending',
+    NoGo: 'No Go',
+    NA: 'NA',
+};
+const STATUS_STYLES = {
+    Yes: 'bg-green-700 text-white',
+    Pending: 'bg-red-600 text-white',
+    NoGo: 'bg-sky-500 text-white',
+    NA: 'bg-muted text-foreground',
+};
+const STATUS_DRAFT_STYLES = {
+    Yes: 'bg-status-success text-status-success-foreground',
+    Pending: 'bg-destructive/20 text-destructive',
+    NoGo: 'bg-status-info text-status-info-foreground',
+    NA: 'bg-muted text-foreground',
+};
+const STATUS_HOVER_STYLES = {
+    Yes: 'hover:bg-green-800',
+    Pending: 'hover:bg-red-700',
+    NoGo: 'hover:bg-sky-600',
+    NA: 'hover:bg-accent',
+};
+
 function StatusCell({ row, column, table }) {
     const action = column.columnDef.meta.action;
     if (!applicableActions(row.original, [action]).length) {
         return <span className="block p-2 text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">Not applicable to {row.original.module_group}</span></span>;
     }
     const cell = row.original.cells?.[action.nbr];
-    const status = cell?.status;
+    const rawStatus = cell?.status;
+    const status = rawStatus || 'Pending';
+    const label = STATUS_LABELS[status] ?? status;
     const draft = cell?.decision_state === 'draft';
+    // The backend check layer fills NA for actions the product type rules out; those carry
+    // not_applicable and no author yet, so they are flagged rather than looking hand-decided.
+    const autoNa = Boolean(cell?.not_applicable) && !cell?.updated_by;
     const editable = table.options.meta.canEdit && row.original.can_edit;
-        const label = draft ? `${status || 'N (default)'} draft` : status || 'N (default), not reviewed';
-        const style = draft ? `${status === 'Y' ? 'bg-status-success text-status-success-foreground'
-            : status === 'N' ? 'bg-destructive/20 text-destructive'
-                    : status === 'NA' ? 'bg-muted text-foreground'
-                        : 'bg-muted text-muted-foreground'} border border-dashed border-border`
-                : status === 'Y' ? 'bg-green-700 text-white'
-                : status === 'N' ? 'bg-red-600 text-white'
-                    : status === 'NA' ? 'bg-muted text-foreground'
-                        : 'text-muted-foreground';
-        const comment = `${cell?.comment || ''}${cell?.comment_truncated ? '…' : ''}`;
-        const description = draft
-            ? `Draft · ${comment || '—'} · ${cell.updated_by || '—'} · ${cell.updated_at || '—'}`
-                : status
-        ? `${comment}${cell.updated_by ? `\nUpdated by: ${cell.updated_by}` : ''}${cell.updated_at ? `\nUpdated at: ${cell.updated_at}` : ''}`
-        : '';
+    const style = autoNa
+        ? 'border border-dashed border-border bg-muted/50 text-muted-foreground'
+        : draft
+            ? `${STATUS_DRAFT_STYLES[status] ?? 'bg-muted text-muted-foreground'} border border-dashed border-border`
+            : STATUS_STYLES[status] ?? 'text-muted-foreground';
+    const hover = STATUS_HOVER_STYLES[status] ?? 'hover:bg-muted';
+    const comment = `${cell?.comment || ''}${cell?.comment_truncated ? '…' : ''}`;
+    const evidence = cell?.evidence ?? [];
+    const description = autoNa
+        ? 'NA applied automatically - this action does not apply to the product type. Open the row to see the reason.'
+        : draft
+        ? `Draft · ${label} · ${comment || '—'} · ${cell.updated_by || '—'} · ${cell.updated_at || '—'}`
+        : rawStatus || comment || evidence.length || cell.updated_by
+            ? `${comment}${evidence.length ? `\nEvidence: ${evidence.join(', ')}` : ''}${cell.updated_by ? `\nUpdated by: ${cell.updated_by}` : ''}${cell.updated_at ? `\nUpdated at: ${cell.updated_at}` : ''}`
+            : '';
 
     const content = draft ? <span className="flex items-center gap-1 truncate">
-        <span className="truncate">{status || 'N (default)'}</span><span className="shrink-0 text-[9px]">draft</span>
-    </span> : status ? `${status}${cell.comment ? ` (${cell.comment})` : ''}` : 'N (default)';
+        <span className="truncate">{label}</span><span className="shrink-0 text-[0.5625rem]">draft</span>
+        {evidence.length > 0 && <Paperclip aria-hidden="true" className="size-3 shrink-0" />}
+    </span> : <span className="flex items-center gap-1 truncate">
+        <span className="min-w-0 truncate">{`${label}${cell.comment ? ` (${cell.comment})` : ''}`}</span>
+        {autoNa && <span className="shrink-0 text-[0.5625rem] opacity-80">auto</span>}
+        {evidence.length > 0 && <Paperclip aria-hidden="true" className="size-3 shrink-0" />}
+    </span>;
     if (!editable) return <span className={`block h-10 w-full truncate rounded-sm px-2 py-3 text-left text-xs ${style}`}
         aria-label={`${row.original.product_name} ${action.event_id || `#${action.nbr}`}: ${label}`}
         title={description || undefined}>{content}</span>;
@@ -149,7 +229,7 @@ function StatusCell({ row, column, table }) {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <button type="button" className={`h-10 w-full truncate rounded-sm px-2 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${style} ${status === 'Y' ? 'hover:bg-green-800' : status === 'N' ? 'hover:bg-red-700' : status === 'NA' ? 'hover:bg-accent' : 'hover:bg-muted'}`}
+                <button type="button" className={`h-10 w-full truncate rounded-sm px-2 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${style} ${hover}`}
                     aria-label={`${row.original.product_name} ${action.event_id || `#${action.nbr}`}: ${label}`}
                     onClick={() => table.options.meta.onEdit(row.original, action.nbr)}>{content}</button>
             </TooltipTrigger>
@@ -158,20 +238,32 @@ function StatusCell({ row, column, table }) {
     );
 }
 
-function columnsFor(actions) {
+function columnsFor(actions, moduleOptions) {
     return [
         ...attributes.map(([key, title, size]) => ({
             accessorKey: key,
             header: title,
             size,
             cell: key === 'product_name' ? ProductCell : key === 'module_group' ? ModuleCell : AttributeCell,
+            meta: {
+                sortable: ['product_name', 'prodgroup3', 'module_group'].includes(key),
+                filter: key === 'module_group'
+                    ? { type: 'single', options: moduleOptions }
+                    : { type: 'text', placeholder: 'Contains...' },
+            },
         })),
-        { id: 'review_status', header: 'Review status', size: 120, cell: ReviewStatusCell },
+        {
+            id: 'completion',
+            header: '% completion',
+            size: 110,
+            cell: CompletionCell,
+            meta: { sortable: true, filter: { type: 'number', placeholder: 'e.g. <100 or =100' } },
+        },
         ...actions.map((action) => ({
             id: `action-${action.nbr}`,
             header: action.actionable_item,
             size: 136,
-            meta: { action },
+            meta: { action, filter: { type: 'choice', options: statusFilterOptions } },
             cell: StatusCell,
         })),
     ];
@@ -187,7 +279,7 @@ export default function QualityProductMatrixPage() {
     const [editor, setEditor] = useState(null);
     const [activeDescription, setActiveDescription] = useState(null);
     const metaQuery = useGetProductActionMatrixMetaQuery();
-    const tabs = mergeMatrixTabs(metaQuery.currentData);
+    const tabs = useMemo(() => mergeMatrixTabs(metaQuery.currentData), [metaQuery.currentData]);
     const requestedModule = searchParams.get('module');
     const activeKey = tabs.some((tab) => tab.key === requestedModule) ? requestedModule : '__all__';
     const moduleGroup = activeKey === '__all__' ? '' : activeKey;
@@ -207,8 +299,23 @@ export default function QualityProductMatrixPage() {
     }, [editor, detailQuery.error, query, metaQuery]);
     const data = query.currentData;
     const actions = data?.actions ?? EMPTY;
+    const actionStats = data?.action_stats ?? {};
     const rows = data?.items ?? EMPTY;
-    const columns = useMemo(() => columnsFor(actions), [actions]);
+    const moduleOptions = useMemo(
+        () => tabs.filter((tab) => tab.key !== '__all__').map((tab) => ({ label: tab.label, value: tab.key })),
+        [tabs],
+    );
+    const columns = useMemo(() => columnsFor(actions, moduleOptions), [actions, moduleOptions]);
+    const filterColumns = useMemo(() => {
+        const descriptors = {};
+        for (const column of columns) {
+            if (!column.meta?.filter) continue;
+            descriptors[column.accessorKey ?? column.id] = column.meta.action
+                ? { label: `#${column.meta.action.nbr}`, options: column.meta.filter.options }
+                : { label: column.header, options: column.meta.filter.options };
+        }
+        return descriptors;
+    }, [columns]);
     const onEdit = useCallback((row, actionNbr) => {
         if (canEdit && row.can_edit) setEditor({ row, actionNbr });
     }, [canEdit]);
@@ -226,14 +333,18 @@ export default function QualityProductMatrixPage() {
     const exportUrl = `/api/pypcs/product-action-matrix/export${moduleGroup ? `?module_group=${encodeURIComponent(moduleGroup)}` : ''}`;
 
     function renderHeader(column) {
-        if (!['product_name', 'review_status'].includes(column.id)) return column.columnDef.header;
-        const direction = tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none';
-        const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowDownUp;
+        const meta = column.columnDef.meta ?? {};
+        if (!meta.sortable && !meta.filter) return column.columnDef.header;
         return (
-            <button type="button" className="inline-flex items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                onClick={() => tableState.changeSort(column.id)}>
-                {column.columnDef.header}<Icon aria-hidden="true" className="size-4 shrink-0" />
-            </button>
+            <ColumnHeaderMenu
+                title={column.columnDef.header}
+                sortable={Boolean(meta.sortable)}
+                sorted={tableState.sort === column.id ? tableState.dir : null}
+                onSort={(direction) => tableState.setSort(column.id, direction)}
+                filter={meta.filter}
+                filterValue={tableState.filters[column.id] ?? ''}
+                onFilterChange={(value) => tableState.setFilter(column.id, value)}
+            />
         );
     }
 
@@ -243,11 +354,12 @@ export default function QualityProductMatrixPage() {
                 <h1 className="sr-only">Quality Product Matrix</h1>
                 {!isAuthenticated && <Link className="text-sm underline" to={loginPath(location.pathname + location.search)}>Log in to edit</Link>}
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Decision legend">
-                    <span><span className="mr-1 inline-block size-3 bg-green-600 align-middle" />Y</span>
-                    <span><span className="mr-1 inline-block size-3 bg-red-600 align-middle" />N</span>
+                    <span><span className="mr-1 inline-block size-3 bg-green-700 align-middle" />Yes</span>
+                    <span><span className="mr-1 inline-block size-3 bg-red-600 align-middle" />Pending (CP)</span>
+                    <span><span className="mr-1 inline-block size-3 bg-sky-500 align-middle" />No Go with approval</span>
                     <span><span className="mr-1 inline-block size-3 border bg-muted align-middle" />NA</span>
                     <span><span className="mr-1 inline-block size-3 border border-dashed border-border bg-status-success align-middle" />Draft</span>
-                    <span>N (default) = not reviewed yet</span>
+                    <span>Evidence required for No Go decisions</span>
                 </div>
                 {metaQuery.isError && <div role="alert" className="text-sm text-destructive">Could not load module tabs. <Button type="button" variant="outline" onClick={metaQuery.refetch}>Retry</Button></div>}
                 <LazyTabs tabs={tabs} activeKey={requestedModule ?? '__all__'} urlParam="module" loading={!metaQuery.currentData}
@@ -269,6 +381,23 @@ export default function QualityProductMatrixPage() {
                         <a href={exportUrl} download><DownloadIcon className="mr-2 size-4" /> Export CSV</a>
                     </Button>
                 </div>
+                {data?.overall && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-xs"
+                        title="Completion = (Yes + No Go) / (actions - NA) · Proliferation = Yes / (actions - NA)">
+                        <span className="font-semibold">Overall</span>
+                        <span>Completion: <span className={`font-semibold ${rateColor(data.overall.completion_pct)}`}>{formatRate(data.overall.completion_pct)}</span></span>
+                        <span>Proliferation: <span className={`font-semibold ${rateColor(data.overall.proliferation_pct)}`}>{formatRate(data.overall.proliferation_pct)}</span></span>
+                        <span className="text-muted-foreground">{data.overall.decided} of {data.overall.applicable} applicable actions decided · {data.overall.yes} Yes</span>
+                        <span className="text-muted-foreground">100% green · below 100% yellow</span>
+                    </div>
+                )}
+                <ActiveFilters
+                    filters={tableState.filters}
+                    columns={filterColumns}
+                    onRemove={(columnId) => tableState.setFilter(columnId, '')}
+                    onClearAll={tableState.clearFilters}
+                />
+
                 {query.isError ? (
                     <div role="alert" className="rounded-md border border-destructive/30 p-5 text-sm text-destructive">
                         Could not load the product action matrix.{' '}
@@ -283,9 +412,9 @@ export default function QualityProductMatrixPage() {
                     <div aria-busy={query.isFetching} className={`min-h-[320px] min-w-0 max-w-full overflow-auto rounded-md border border-table-border md:min-h-0 md:flex-1 ${scrollbarClassName}`}>
                         {query.isFetching && <p className="sr-only" role="status">Updating matrix</p>}
                         {moduleGroup && tabs.find((tab) => tab.key === moduleGroup)?.action_count === 0 && <p className="p-4 text-sm text-muted-foreground">No actionable items tagged for {moduleGroup}.</p>}
-                        <Table style={{ width: table.getTotalSize() }} className="table-fixed border-separate border-spacing-0 text-xs">
+                        <Table style={{ width: scaled(table.getTotalSize()) }} className="table-fixed border-separate border-spacing-0 text-xs">
                             <colgroup>
-                                {leafColumns.map((column) => <col key={column.id} style={{ width: column.getSize() }} />)}
+                                {leafColumns.map((column) => <col key={column.id} style={{ width: scaled(column.getSize()) }} />)}
                             </colgroup>
                             <TableHeader className="sticky top-0 z-20 bg-table-header">
                                 <TableRow className="bg-table-header hover:bg-table-header">
@@ -298,25 +427,37 @@ export default function QualityProductMatrixPage() {
                                     {actions.map((action, index) => (
                                         <TableHead key={action.nbr} style={columnStyle(leafColumns[productColumns.length + index])}
                                             className="border-b border-r border-white/20 bg-table-header text-center font-semibold text-table-header-foreground [overflow-wrap:anywhere]">
-                                            {action.event_id || `#${action.nbr}`}
+                                            <div className="flex flex-col items-center gap-0.5">
+                                                <span>{action.event_id || `#${action.nbr}`}</span>
+                                                <ActionProliferation stats={actionStats[String(action.nbr)]} />
+                                            </div>
                                         </TableHead>
                                     ))}
                                 </TableRow>
                                 <TableRow className="bg-table-header hover:bg-table-header">
                                     {leafColumns.map((column) => (
-                                        <TableHead key={column.id} aria-sort={['product_name', 'review_status'].includes(column.id) ? (tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined} style={columnStyle(column)}
+                                        <TableHead key={column.id} aria-sort={column.columnDef.meta?.sortable ? (tableState.sort === column.id ? (tableState.dir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined} style={columnStyle(column)}
                                             className={`border-b border-r border-white/20 bg-table-header align-top font-semibold text-table-header-foreground ${stickyClass(column, true)}`}>
                                             {column.columnDef.meta?.action ? (
-                                                <Tooltip>
-                                                    <TooltipTrigger asChild>
-                                                        <span tabIndex={0} className="line-clamp-4 cursor-help break-words underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
-                                                            {column.columnDef.header}
-                                                        </span>
-                                                    </TooltipTrigger>
-                                                    <TooltipContent className="max-w-sm whitespace-pre-line break-words">
-                                                        {column.columnDef.header}{'\n'}Reference: {column.columnDef.meta.action.reference || '—'}
-                                                    </TooltipContent>
-                                                </Tooltip>
+                                                <div className="flex items-start gap-1">
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <span tabIndex={0} className="line-clamp-4 min-w-0 flex-1 cursor-help break-words underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+                                                                {column.columnDef.header}
+                                                            </span>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent className="max-w-sm whitespace-pre-line break-words">
+                                                            {column.columnDef.header}{'\n'}Reference: {column.columnDef.meta.action.reference || '—'}
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                    <ColumnHeaderMenu
+                                                        iconOnly
+                                                        title={column.columnDef.header}
+                                                        filter={column.columnDef.meta.filter}
+                                                        filterValue={tableState.filters[column.id] ?? ''}
+                                                        onFilterChange={(value) => tableState.setFilter(column.id, value)}
+                                                    />
+                                                </div>
                                             ) : renderHeader(column)}
                                         </TableHead>
                                     ))}
@@ -324,14 +465,14 @@ export default function QualityProductMatrixPage() {
                                 <TableRow className="bg-table-subheader hover:bg-table-subheader">
                                     {productColumns.map((column) => (
                                         <TableHead key={column.id} style={columnStyle(column)}
-                                            className={`h-16 border-b border-r border-table-border bg-table-subheader text-table-subheader-foreground ${stickyColumns.has(column.id) ? 'sticky z-30' : ''} ${column.id === 'module_group' ? 'border-r-2' : ''}`} />
+                                            className={`h-[var(--table-subheader-h)] border-b border-r border-table-border bg-table-subheader text-table-subheader-foreground ${stickyColumns.has(column.id) ? 'sticky z-30' : ''} ${column.id === 'module_group' ? 'border-r-2' : ''}`} />
                                     ))}
                                     {actions.map((action, index) => {
                                         const reference = String(action.reference || '').trim();
                                         const isWebLink = /^https?:\/\//i.test(reference);
                                         return (
                                             <TableHead key={action.nbr} style={columnStyle(leafColumns[productColumns.length + index])}
-                                                className="h-16 border-b border-r border-table-border bg-table-subheader align-top text-table-subheader-foreground">
+                                                className="h-[var(--table-subheader-h)] border-b border-r border-table-border bg-table-subheader align-top text-table-subheader-foreground">
                                                 <Popover open={activeDescription === action.nbr}
                                                     onOpenChange={(open) => setActiveDescription(open ? action.nbr : null)}>
                                                     <PopoverTrigger asChild>
@@ -362,15 +503,15 @@ export default function QualityProductMatrixPage() {
                                     <TableRow key={row.id} className="group even:bg-table-stripe hover:bg-table-hover">
                                         {row.getVisibleCells().map((cell) => (
                                             <TableCell key={cell.id} style={columnStyle(cell.column)}
-                                                className={`border-b border-r border-table-border align-top [overflow-wrap:anywhere] ${stickyClass(cell.column)}`}>
+                                                className={`border-b border-r border-table-border py-[var(--table-cell-pad-y)] align-top [overflow-wrap:anywhere] ${stickyClass(cell.column)}`}>
                                                 {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                             </TableCell>
                                         ))}
                                     </TableRow>
                                 )) : (
                                     <TableRow><TableCell colSpan={leafColumns.length} className="h-32 text-center text-muted-foreground">
-                                        {data.total || tableState.search || needsReview ? <>No matching products.{' '}
-                                            <Button type="button" variant="outline" size="sm" onClick={() => { tableState.setSearch(''); setNeedsReview(false); setSearchParams((previous) => {
+                                        {data.total || tableState.search || needsReview || tableState.hasActiveFilters ? <>No matching products.{' '}
+                                            <Button type="button" variant="outline" size="sm" onClick={() => { tableState.setSearch(''); tableState.clearFilters(); setNeedsReview(false); setSearchParams((previous) => {
                                                 const next = new URLSearchParams(previous);
                                                 next.delete('module');
                                                 return next;

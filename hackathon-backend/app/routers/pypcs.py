@@ -5,10 +5,10 @@ import json
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 
 from app.auth import (
     ROLE_ME,
@@ -41,6 +41,7 @@ from app.io.generic_csv import (
     upsert_rows_to_csv,
     write_rows_to_csv,
 )
+from app.io.table_filters import parse_column_filters, split_filter_terms
 from app.models.pypcs import (
     PYPCSMatrixSubmissionRequest,
     PYPCSActionItemRequest,
@@ -300,26 +301,164 @@ def _action_item_matches(item: dict, term: str) -> bool:
     return False
 
 
+ACTION_ITEM_TEXT_FILTER_FIELDS = frozenset(
+    {
+        "nbr",
+        "event_id",
+        "actionable_item",
+        "reference",
+        "description",
+        "owner",
+        "update_by",
+        "scenario",
+    }
+)
+ACTION_ITEM_FILTER_FIELDS = (
+    ACTION_ITEM_TEXT_FILTER_FIELDS
+    | {"module", "updated_at"}
+    | set(ACTION_ITEM_APPLICABILITY_FIELDS)
+)
+_UPDATED_AT_FORMATS = (
+    "%Y/%m/%d %H:%M:%S",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y/%m/%d",
+    "%Y-%m-%d",
+    "%m/%d/%Y",
+)
+
+
 def _action_item_sort_key(sort: str):
     if sort == "nbr":
-        return lambda item: item["nbr"]
+        return lambda item: safe_int(item.get("nbr", ""))
     if sort == "updated_at":
-        return lambda item: item["updated_at"]
-    return lambda item: [
-        (0, int(part), "") if part.isdigit() else (1, 0, part)
-        for part in re.split(r"(\d+)", str(item[sort]).casefold())
-        if part
-    ]
+        return lambda item: value_to_str(item.get("updated_at", ""))
+
+    def key(item: dict) -> list:
+        value = item.get(sort, "")
+        if isinstance(value, list):
+            value = " ".join(str(part) for part in value)
+        return [
+            (0, int(part), "") if part.isdigit() else (1, 0, part)
+            for part in re.split(r"(\d+)", str(value).casefold())
+            if part
+        ]
+
+    return key
+
+
+def _parse_filter_datetime(text: str) -> datetime | None:
+    candidate = value_to_str(text).strip()
+    if not candidate:
+        return None
+    try:
+        parsed = datetime.fromisoformat(candidate.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = None
+        for fmt in _UPDATED_AT_FORMATS:
+            try:
+                parsed = datetime.strptime(candidate, fmt)
+                break
+            except ValueError:
+                continue
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _updated_at_filter_bounds(raw: str) -> list[tuple[datetime | None, datetime | None]]:
+    """Parse f__updated_at values: preset:30d, 2026-01-01, ranges and from:/to:."""
+
+    def invalid(message: str) -> HTTPException:
+        return HTTPException(
+            status_code=422, detail={"field": "f__updated_at", "message": message}
+        )
+
+    now = datetime.now(timezone.utc)
+    bounds: list[tuple[datetime | None, datetime | None]] = []
+    for term in [part.strip() for part in raw.split("|") if part.strip()]:
+        lowered = term.casefold()
+        if lowered.startswith("preset:"):
+            match = re.fullmatch(r"(\d{1,4})d", lowered[len("preset:"):].strip())
+            if not match:
+                raise invalid("Unknown date preset; use preset:30d.")
+            bounds.append((now - timedelta(days=int(match.group(1))), None))
+        elif ".." in term:
+            start_text, _, end_text = term.partition("..")
+            start = _parse_filter_datetime(start_text)
+            end = _parse_filter_datetime(end_text)
+            if start is None or end is None:
+                raise invalid("Use a range like 2026-01-01..2026-06-30.")
+            if len(end_text.strip()) <= 10:
+                end = end + timedelta(days=1)
+            bounds.append((start, end))
+        elif lowered.startswith(("from:", "after:")):
+            start = _parse_filter_datetime(term.split(":", 1)[1])
+            if start is None:
+                raise invalid("Use from:2026-01-01.")
+            bounds.append((start, None))
+        elif lowered.startswith(("to:", "before:")):
+            end_text = term.split(":", 1)[1]
+            end = _parse_filter_datetime(end_text)
+            if end is None:
+                raise invalid("Use to:2026-12-31.")
+            if len(end_text.strip()) <= 10:
+                end = end + timedelta(days=1)
+            bounds.append((None, end))
+        else:
+            day = _parse_filter_datetime(term)
+            if day is None:
+                raise invalid("Use YYYY-MM-DD, preset:30d or a range like 2026-01-01..2026-06-30.")
+            bounds.append((day, day + timedelta(days=1)))
+    return bounds
+
+
+def _updated_at_matches(value: str, raw: str) -> bool:
+    bounds = _updated_at_filter_bounds(raw)
+    when = _parse_filter_datetime(value)
+    if when is None:
+        return False
+    return any(
+        (start is None or when >= start) and (end is None or when < end)
+        for start, end in bounds
+    )
+
+
+def _action_item_matches_filters(item: dict, filters: dict[str, str]) -> bool:
+    for column, raw in filters.items():
+        if column == "updated_at":
+            if not _updated_at_matches(value_to_str(item.get("updated_at", "")), raw):
+                return False
+        elif column in ACTION_ITEM_TEXT_FILTER_FIELDS:
+            value = value_to_str(item.get(column, "")).casefold()
+            if not any(term in value for term in split_filter_terms(raw)):
+                return False
+        else:
+            values = {str(entry).casefold() for entry in (item.get(column) or [])}
+            if values.isdisjoint(split_filter_terms(raw)):
+                return False
+    return True
 
 
 @router.get("/pypcs/action-items")
 def get_pypcs_action_items(
+    request: Request,
     view: Literal["page"] | None = Query(default=None),
     module: str | None = Query(default=None, max_length=100),
     q: str | None = Query(default=None, max_length=200),
-    sort: Literal["nbr", "event_id", "actionable_item", "owner", "updated_at"] | None = Query(
-        default=None
-    ),
+    sort: Literal[
+        "nbr",
+        "event_id",
+        "actionable_item",
+        "reference",
+        "description",
+        "owner",
+        "update_by",
+        "scenario",
+        "updated_at",
+    ]
+    | None = Query(default=None),
     dir: Literal["asc", "desc"] = Query(default="asc"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -327,6 +466,9 @@ def get_pypcs_action_items(
     items = _normalized_action_items()
     if view != "page":
         return {"count": len(items), "items": items}
+    filters = parse_column_filters(
+        request.query_params.multi_items(), ACTION_ITEM_FILTER_FIELDS
+    )
 
     group = ""
     if module and module.strip():
@@ -342,6 +484,8 @@ def get_pypcs_action_items(
     term = (q or "").strip().casefold()
     if term:
         items = [item for item in items if _action_item_matches(item, term)]
+    if filters:
+        items = [item for item in items if _action_item_matches_filters(item, filters)]
     if sort:
         items = sorted(items, key=_action_item_sort_key(sort), reverse=dir == "desc")
     elif dir == "desc":
@@ -595,6 +739,18 @@ def _persist_matrix_submission(
             if user_role != "admin":
                 raise HTTPException(status_code=403, detail={"code": "admin_required"})
 
+        previous_id = ""
+        is_revision = False
+        if existing_submission is not None:
+            previous_id = value_to_str(existing_submission.get("previous_id", ""))
+            if normalize_status(existing_submission.get("status", "")) == "final":
+                # A final ticket is immutable: saving it again creates a new ticket
+                # that follows the old one through previous_id instead of
+                # overwriting the original record.
+                is_revision = True
+                previous_id = submission_id
+                submission_id = str(uuid.uuid4())
+
         is_me = user_role == ROLE_ME
         owned_folded: set[str] = set()
         if is_me:
@@ -640,12 +796,12 @@ def _persist_matrix_submission(
                 )
 
         now = datetime.utcnow().isoformat(timespec="seconds") + "Z"
-        created_at = (
-            value_to_str(existing_submission.get("created_at", ""))
-            if existing_submission
-            else now
-        )
-        updated_at = now if existing_submission else ""
+        if existing_submission and not is_revision:
+            created_at = value_to_str(existing_submission.get("created_at", ""))
+            updated_at = now
+        else:
+            created_at = now
+            updated_at = ""
         product_name = value_to_str(req.product_name) or next(
             (
                 cell["answer"]
@@ -728,6 +884,7 @@ def _persist_matrix_submission(
             "operation": operation,
             "answer_count": "",
             "status": req.status,
+            "previous_id": previous_id,
         }
         cell_rows = [
             {
@@ -751,6 +908,15 @@ def _persist_matrix_submission(
                 and value_to_str(row.get("role", "")).strip().upper() != scope
             )
         ] + cell_rows
+        if is_revision and scope != "ALL":
+            # Role-scoped revision: carry the old ticket's other-role answers over.
+            merged_cells = merged_cells + [
+                {**row, "submission_id": submission_id}
+                for row in scoped_existing_cells
+                if value_to_str(row.get("module_key", "")).strip()
+                and value_to_str(row.get("role", "")).strip()
+                and value_to_str(row.get("role", "")).strip().upper() != scope
+            ]
         merged_cells = [
             {**row, "module_key": canonical_module_key(row.get("module_key", ""))}
             for row in merged_cells
@@ -781,15 +947,16 @@ def _persist_matrix_submission(
                         "fields": forbidden_fields,
                     },
                 )
-        if existing_submission and normalize_status(
-            existing_submission.get("status", "")
-        ) == "final":
+        if is_revision:
+            revision_reason = f"Superseded by {submission_id}"
+            if value_to_str(req.edit_reason):
+                revision_reason = f"{revision_reason} - {value_to_str(req.edit_reason)}"
             _append_submission_history(
                 existing_submission,
                 scoped_existing_cells,
-                "edit",
+                "revise",
                 username,
-                value_to_str(req.edit_reason),
+                revision_reason,
             )
         waiting_me_already_logged = req.status == "waiting_me" and has_status_entry(
             submission_id, "waiting_me"
@@ -797,7 +964,7 @@ def _persist_matrix_submission(
         submission_headers = [
             "submission_id", "created_at", "updated_at", "submitted_by", "role",
             "selected_modules", "product_name", "prodgroup3", "operation",
-            "answer_count", "status",
+            "answer_count", "status", "previous_id",
         ]
         upsert_rows_to_csv(
             PYPCS_SUBMISSIONS_FILE,
@@ -866,6 +1033,9 @@ def _persist_matrix_submission(
                 submitter_username=username,
                 submitter_display_name=submitter_display_name,
                 submitter_email=submitter_email,
+                # Any ticket that follows another one is a re-submission, whether the
+                # revision was saved final straight away or finalized later.
+                is_revision=bool(previous_id),
             )
         became_waiting_me = req.status == "waiting_me" and (
             not existing_submission
@@ -885,8 +1055,15 @@ def _persist_matrix_submission(
                 submitter_email=submitter_email,
             )
         return {
-            "message": "created" if not existing_submission else "updated",
+            "message": (
+                "revised"
+                if is_revision
+                else "created"
+                if not existing_submission
+                else "updated"
+            ),
             "submission_id": submission_id,
+            "previous_id": previous_id,
             "created_at": created_at,
             "updated_at": updated_at,
             "status": req.status,
@@ -1115,6 +1292,13 @@ def list_pypcs_submissions(
         rows = rows[::-1]
 
     items = []
+    superseded_by_lookup = {}
+    for row in rows:
+        parent_id = value_to_str(row.get("previous_id", ""))
+        if parent_id and parent_id not in superseded_by_lookup:
+            superseded_by_lookup[parent_id] = value_to_str(
+                row.get("submission_id", "")
+            )
 
     for row in rows[offset : offset + limit]:
         items.append(
@@ -1135,6 +1319,10 @@ def list_pypcs_submissions(
                 "answer_count": value_to_str(row.get("answer_count", "")),
                 "status": normalize_status(row.get("status", "")),
                 "updated_at": value_to_str(row.get("updated_at", "")),
+                "previous_id": value_to_str(row.get("previous_id", "")),
+                "superseded_by": superseded_by_lookup.get(
+                    value_to_str(row.get("submission_id", "")), ""
+                ),
             }
         )
 
@@ -1326,6 +1514,7 @@ def get_pypcs_submission_detail(
             "operation": value_to_str(submission.get("operation", "")),
             "answer_count": value_to_str(submission.get("answer_count", "")),
             "status": normalize_status(submission.get("status", "")),
+            "previous_id": value_to_str(submission.get("previous_id", "")),
             "updated_at": value_to_str(submission.get("updated_at", "")),
             "versions": matrix_submission_versions(
                 submission, submission_cells, question_rows
@@ -1335,6 +1524,14 @@ def get_pypcs_submission_detail(
         "answers": answers,
         "cell_count": len(cells),
         "cells": cells,
+        "superseded_by": next(
+            (
+                value_to_str(row.get("submission_id", ""))
+                for row in submissions
+                if value_to_str(row.get("previous_id", "")) == target_id
+            ),
+            "",
+        ),
         "permissions": submission_permissions(
             user,
             normalize_status(submission.get("status", "")),

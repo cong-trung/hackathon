@@ -23,6 +23,13 @@ def load_env_file(path: Path) -> None:
 load_env_file(BACKEND_ROOT / ".env.production")
 
 DATA_DIR = Path(os.getenv("QUALITY_MATRIX_DATA_DIR", "data"))
+# Review evidence files land in one folder per product; defaults to the team share.
+EVIDENCE_DIR = Path(
+    os.getenv(
+        "QUALITY_MATRIX_EVIDENCE_DIR",
+        r"\\VNATSHFS.intel.com\VNATAnalysis$\MAOATM\VN\Applications\TE\Quality\Matrix-Evidence",
+    )
+)
 QUALITY_MATRIX_AUTH_SECRET = os.getenv("QUALITY_MATRIX_AUTH_SECRET", "").strip()
 if QUALITY_MATRIX_AUTH_SECRET and len(QUALITY_MATRIX_AUTH_SECRET) < 32:
     raise ValueError(
@@ -57,7 +64,21 @@ QUALITY_MATRIX_PUBLIC_URL = os.getenv(
 ).strip().rstrip("/")
 QUALITY_MATRIX_MAIL_ENABLED = os.getenv("QUALITY_MATRIX_MAIL_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
 QUALITY_MATRIX_MAIL_FROM = os.getenv("QUALITY_MATRIX_MAIL_FROM", "ba-chu-YP@intel.com").strip()
+# Comma-separated addresses always BCC'd on final-submission mail, on top of the To recipients.
+QUALITY_MATRIX_MAIL_BCC = tuple(
+    address.strip()
+    for address in os.getenv("QUALITY_MATRIX_MAIL_BCC", "anh.minh.phan@intel.com").split(",")
+    if address.strip()
+)
 # Only recipients in these domains receive notifications (comma-separated, case-insensitive).
+# Always Cc'd on final-submission mail; the ICMPCS working group checks the NPI set up.
+QUALITY_MATRIX_MAIL_CC = tuple(
+    address.strip()
+    for address in os.getenv(
+        "QUALITY_MATRIX_MAIL_CC", "vnat.ted.icm.pcs.wg@intel.com"
+    ).split(",")
+    if address.strip()
+)
 QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS = frozenset(
     domain.strip().lower().lstrip("@")
     for domain in os.getenv("QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS", "intel.com").split(",")

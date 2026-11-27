@@ -12,6 +12,7 @@ from app.services.change_log import (
     filter_changes,
     iter_change_rows_csv,
     read_change_log,
+    summarize_changes,
 )
 
 router = APIRouter()
@@ -72,6 +73,22 @@ def list_admin_changes(
     filters = _filters(entity_type, entity_id, username, q, date_from, date_to)
     rows = filter_changes(read_change_log(), filters)
     return {"items": rows[offset : offset + limit], "total": len(rows)}
+
+
+@router.get("/admin/changes/stats")
+def admin_changes_stats(
+    entity_type: str | None = Query(default=None),
+    entity_id: str | None = Query(default=None, max_length=200),
+    username: str | None = Query(default=None, max_length=128),
+    q: str | None = Query(default=None, max_length=200),
+    date_from: str | None = Query(default=None, alias="from"),
+    date_to: str | None = Query(default=None, alias="to"),
+    days: int = Query(default=30, ge=1, le=365),
+    _admin: dict = Depends(require_admin),
+):
+    filters = _filters(entity_type, entity_id, username, q, date_from, date_to)
+    rows = filter_changes(read_change_log(), filters)
+    return summarize_changes(rows, days=days)
 
 
 @router.get("/admin/changes/export.csv")

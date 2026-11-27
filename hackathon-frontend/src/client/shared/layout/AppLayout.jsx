@@ -49,7 +49,7 @@ function AppLayout() {
                                                     {crumb.label}
                                                 </BreadcrumbPage>
                                             ) : (
-                                                <BreadcrumbPage>
+                                                <BreadcrumbPage className="text-base font-medium">
                                                     {crumb.label}
                                                 </BreadcrumbPage>
                                             )}

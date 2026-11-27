@@ -135,7 +135,7 @@ function LCBIPage() {
                                                                 <button
                                                                     type="button"
                                                                     aria-label={`View note for ${sol.solution}`}
-                                                                    className="inline-flex size-4 items-center justify-center rounded-full bg-muted text-[10px] font-bold text-muted-foreground hover:bg-accent"
+                                                                    className="inline-flex size-4 items-center justify-center rounded-full bg-muted text-[0.625rem] font-bold text-muted-foreground hover:bg-accent"
                                                                 >
                                                                     ?
                                                                 </button>

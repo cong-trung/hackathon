@@ -1,14 +1,18 @@
 """Endpoints for the merged PYPCS product/action matrix."""
 
+import base64
+import binascii
 import re
 from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel
 
 from app.auth import ROLE_ME, get_optional_user, require_product_info_editor
 from app.io.csv_excel import value_to_str
 from app.io.concurrency import locked_files, record_version
 from app.io.generic_csv import safe_int, split_pipe_value
+from app.io.table_filters import parse_column_filters
 from app.services.change_log import matrix_decision_changes, new_request_id, record_changes
 from app.services.permissions import (
     build_owner_index,
@@ -18,6 +22,9 @@ from app.services.permissions import (
     user_role,
 )
 from app.services.product_action_matrix_service import (
+    DECISION_STATUSES,
+    MATRIX_ACTION_FILTER_PATTERN,
+    MATRIX_TEXT_FILTER_FIELDS,
     PRODUCT_ACTION_DECISIONS_FILE,
     _decision_values,
     build_product_action_matrix,
@@ -29,6 +36,7 @@ from app.services.product_action_matrix_service import (
     get_product_action_matrix_row,
     matrix_timestamp,
     rebuild_product_action_matrix,
+    store_evidence_file,
     summarize_row,
 )
 
@@ -49,13 +57,17 @@ def get_pypcs_product_action_matrix_meta():
 
 @router.get("/pypcs/product-action-matrix")
 def get_pypcs_product_action_matrix(
+    request: Request,
     module_group: str | None = Query(default=None),
     prodgroup3: str | None = Query(default=None),
     view: Literal["page"] | None = Query(default=None),
     fields: Literal["summary"] | None = Query(default=None),
     q: str | None = Query(default=None, max_length=200),
     needs_review: bool | None = Query(default=None),
-    sort: Literal["product_name", "review_status", "prodgroup3"] | None = Query(default=None),
+    sort: Literal[
+        "product_name", "review_status", "completion", "prodgroup3", "module_group"
+    ]
+    | None = Query(default=None),
     dir: Literal["asc", "desc"] = Query(default="asc"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -70,11 +82,17 @@ def get_pypcs_product_action_matrix(
             row["can_edit"] = can_edit_matrix_row(user, row.get("module_keys", []), owned)
 
     if view == "page":
+        filters = parse_column_filters(
+            request.query_params.multi_items(),
+            MATRIX_TEXT_FILTER_FIELDS | {"module_group", "completion"},
+            pattern=MATRIX_ACTION_FILTER_PATTERN,
+        )
         page = get_product_action_matrix_page(
             module_group,
             prodgroup3=prodgroup3,
             q=q,
             needs_review=needs_review,
+            filters=filters,
             sort=sort,
             direction=dir,
             limit=limit,
@@ -149,11 +167,38 @@ def update_pypcs_product_action_matrix_row(
             raise _field_error(422, f"{field}.status", "status must be a string.")
         if not isinstance(comment, str):
             raise _field_error(422, f"{field}.comment", "comment must be a string.")
+        raw_evidence = raw_cell.get("evidence", [])
+        if raw_evidence is None:
+            raw_evidence = []
+        if not isinstance(raw_evidence, list) or any(
+            not isinstance(item, str) for item in raw_evidence
+        ):
+            raise _field_error(
+                422, f"{field}.evidence", "evidence must be a list of file names."
+            )
+        evidence = []
+        for item in raw_evidence:
+            name = item.strip()
+            if not name:
+                continue
+            if len(name) > 200 or any(char in name for char in "/\\|"):
+                raise _field_error(
+                    422,
+                    f"{field}.evidence",
+                    "evidence entries must be file names without path characters.",
+                )
+            if name not in evidence:
+                evidence.append(name)
+        if len(evidence) > 20:
+            raise _field_error(
+                422, f"{field}.evidence", "at most 20 evidence files per decision."
+            )
         cells.append(
             {
                 "action_nbr": int(raw_action_nbr),
                 "status": status.strip(),
                 "comment": comment.strip(),
+                "evidence": evidence,
                 "expected_version": expected_version,
             }
         )
@@ -207,9 +252,12 @@ def _update_matrix_row(product_key, module_group, updated_by, mode, cells, user=
                 )
             status = cell["status"]
             comment = cell["comment"]
-            if status not in {"", "Y", "N", "NA"}:
+            evidence = cell["evidence"]
+            if status not in {"", *DECISION_STATUSES}:
                 raise _field_error(
-                    422, f"{field}.status", "status must be Y, N, NA, or blank."
+                    422,
+                    f"{field}.status",
+                    "status must be Yes, Pending, NoGo, NA, or blank.",
                 )
             if len(comment) > 2000:
                 raise _field_error(
@@ -218,6 +266,12 @@ def _update_matrix_row(product_key, module_group, updated_by, mode, cells, user=
             if mode == "final" and status and not comment:
                 raise _field_error(
                     422, f"{field}.comment", "comment is required when status is not blank."
+                )
+            if mode == "final" and status == "NoGo" and not evidence:
+                raise _field_error(
+                    422,
+                    f"{field}.evidence",
+                    "Evidence is required for No Go with approval.",
                 )
 
             current = next(
@@ -262,24 +316,28 @@ def _update_matrix_row(product_key, module_group, updated_by, mode, cells, user=
                 if any(
                     value_to_str(current.get(key, ""))
                     for key in (
-                        "status", "decision_state", "comment", "updated_by", "updated_at"
+                        "status", "decision_state", "comment", "evidence",
+                        "updated_by", "updated_at",
                     )
                 ):
                     decision_updates[(product_key, module_group, str(cell["action_nbr"]))] = {
-                        "status": "", "decision_state": "", "comment": "",
+                        "status": "", "decision_state": "", "comment": "", "evidence": "",
                         "updated_by": "", "updated_at": "",
                     }
                 continue
             decision_state = mode
+            evidence_value = "|".join(evidence)
             if (
                 status != current["status"]
                 or comment != current["comment"]
+                or evidence_value != value_to_str(current.get("evidence", ""))
                 or decision_state != current.get("decision_state", "")
             ):
                 decision_updates[(product_key, module_group, str(cell["action_nbr"]))] = {
                     "status": status,
                     "decision_state": decision_state,
                     "comment": comment,
+                    "evidence": evidence_value,
                     "updated_by": updated_by,
                     "updated_at": timestamp,
                 }
@@ -307,6 +365,74 @@ def _update_matrix_row(product_key, module_group, updated_by, mode, cells, user=
             )
         updated = get_product_action_matrix(module_group, built)
         return next(row for row in updated["rows"] if row["product_key"] == product_key)
+
+
+class EvidenceUploadRequest(BaseModel):
+    product_key: str
+    module_group: str
+    action_nbr: int
+    filename: str
+    content_base64: str
+
+
+MAX_EVIDENCE_BYTES = 25 * 1024 * 1024
+
+
+@router.post("/pypcs/product-action-matrix/evidence")
+def upload_pypcs_product_action_matrix_evidence(
+    payload: EvidenceUploadRequest,
+    user: dict = Depends(require_product_info_editor),
+):
+    filename = payload.filename.strip()
+    if not filename:
+        raise _field_error(422, "filename", "filename is required.")
+    content_text = payload.content_base64.strip()
+    if content_text.startswith("data:"):
+        _, _, content_text = content_text.partition(",")
+    try:
+        content = base64.b64decode(content_text, validate=True)
+    except (binascii.Error, ValueError):
+        raise _field_error(422, "content_base64", "content_base64 must be valid base64.")
+    if not content:
+        raise _field_error(422, "content_base64", "file content is empty.")
+    if len(content) > MAX_EVIDENCE_BYTES:
+        raise _field_error(422, "content_base64", "file is larger than 25 MB.")
+
+    product_key = payload.product_key.strip()
+    module_group = canonical_module_group(payload.module_group)
+    detail = get_product_action_matrix_row(product_key, module_group)
+    if detail is None:
+        raise _field_error(404, "product_key", "Product/module group not found.")
+    if not any(action["nbr"] == payload.action_nbr for action in detail["actions"]):
+        raise _field_error(
+            422, "action_nbr", "action_nbr is not tagged for this module_group."
+        )
+    if user_role(user) == ROLE_ME:
+        owned = owned_modules(
+            build_owner_index(),
+            value_to_str(detail["row"].get("submission_id", "")),
+            user_email(user),
+        )
+        if not can_edit_matrix_row(user, detail["row"].get("module_keys", []), owned):
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "forbidden_rows",
+                    "message": "ME users may only edit matrix rows for modules they own.",
+                },
+            )
+    try:
+        return store_evidence_file(
+            product_key, detail["row"].get("product_name", ""), filename, content
+        )
+    except OSError as err:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "evidence_store_failed",
+                "message": f"Could not save the evidence file to the share: {err}",
+            },
+        )
 
 
 @router.get("/pypcs/product-action-matrix/export")

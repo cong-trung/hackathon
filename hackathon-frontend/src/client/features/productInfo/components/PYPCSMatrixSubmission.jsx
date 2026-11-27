@@ -342,6 +342,7 @@ export default function PYPCSMatrixSubmission({
     const [moduleLoadError, setModuleLoadError] = useState(false);
     const instanceId = useId();
     const [submissionId, setSubmissionId] = useState(null);
+    const [previousId, setPreviousId] = useState('');
     const [submissionStatus, setSubmissionStatus] = useState(null);
     const [submissionPermissions, setSubmissionPermissions] = useState(null);
     const [targetModule, setTargetModule] = useState(null);
@@ -481,6 +482,7 @@ export default function PYPCSMatrixSubmission({
         setCells({});
         setErrors({});
         setSubmissionId(null);
+        setPreviousId('');
         setSubmissionStatus(null);
         setVersions({});
         setConflict(null);
@@ -588,6 +590,7 @@ export default function PYPCSMatrixSubmission({
         setEditReason('');
         setErrors({});
         setSubmissionId(sub.submission_id || null);
+        setPreviousId(sub.previous_id || '');
         setSubmissionStatus(sub.status || 'final');
         setSubmissionPermissions(resumeSubmission.permissions || null);
         setTargetModule(new URLSearchParams(location.search).get('module'));
@@ -1097,16 +1100,18 @@ export default function PYPCSMatrixSubmission({
             store.dispatch(apiSlice.util.invalidateTags(['PYPCSSubmissions', 'ProductActionMatrix']));
 
             setSubmissionId(result.submission_id || null);
+            setPreviousId(result.previous_id || '');
             setSubmissionStatus(result.status || nextStatus);
             setVersions(result.versions || {});
             baseline.current = currentSnapshot;
             onDirtyChange(false);
             setEditReason('');
             setStatusKind('success');
+            const revisionNote = result.previous_id ? ` (revision of ${result.previous_id})` : '';
             setStatusMessage(
-                isME ? `Saved. ID: ${result.submission_id || 'N/A'}`
-                    : nextStatus === 'draft' ? `Saved as draft. ID: ${result.submission_id || 'N/A'}`
-                        : `Matrix submitted successfully. ID: ${result.submission_id || 'N/A'}`,
+                isME ? `Saved. ID: ${result.submission_id || 'N/A'}${revisionNote}`
+                    : nextStatus === 'draft' ? `Saved as draft. ID: ${result.submission_id || 'N/A'}${revisionNote}`
+                        : `Matrix submitted successfully. ID: ${result.submission_id || 'N/A'}${revisionNote}`,
             );
             return result.submission_id || null;
         } catch (error) {
@@ -1130,6 +1135,7 @@ export default function PYPCSMatrixSubmission({
         try {
             const detail = await requestJson(`/pypcs/submissions/${submissionId}`);
             const sub = detail.submission;
+            setPreviousId(sub.previous_id || '');
             const nextModules = sub.selected_modules || [];
             const nextRole = isME ? 'ME' : sub.role ? sub.role.toUpperCase() : 'ALL';
             const nextCells = {};
@@ -1183,6 +1189,7 @@ export default function PYPCSMatrixSubmission({
             store.dispatch(apiSlice.util.invalidateTags(['PYPCSSubmissions', 'ProductActionMatrix']));
 
             setSubmissionId(result.submission_id || null);
+            setPreviousId('');
             setSubmissionStatus(result.status || 'draft');
             setVersions(result.versions || {});
             baseline.current = currentSnapshot;
@@ -1593,6 +1600,14 @@ export default function PYPCSMatrixSubmission({
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border bg-muted px-3 py-1 text-sm">
                     <div className="flex items-center gap-2">
                         <span>Editing submission ID: {submissionId}</span>
+                        {previousId ? (
+                            <span
+                                className="rounded-full border px-2 py-0.5 text-xs font-medium"
+                                title={`Revision of ${previousId}`}
+                            >
+                                Rev of {previousId.slice(0, 8)}
+                            </span>
+                        ) : null}
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${submissionStatus === 'draft'
                             ? 'bg-status-warning text-status-warning-foreground'
                             : submissionStatus === 'waiting_me' ? 'bg-status-info text-status-info-foreground'

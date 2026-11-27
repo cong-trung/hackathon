@@ -2,12 +2,23 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
         <script>
             try {
                 const saved = localStorage.getItem('qm:theme');
                 const theme = ['midnight', 'intel-light', 'intel-dark'].includes(saved) ? saved : 'midnight';
                 document.documentElement.dataset.theme = theme;
                 document.documentElement.classList.toggle('dark', theme !== 'intel-light');
+                const savedScale = localStorage.getItem('qm:font-scale');
+                if (['0.9375', '1.125', '1.25', '1.4'].includes(savedScale)) {
+                    document.documentElement.style.setProperty('--font-scale', savedScale);
+                }
+                const savedDensity = localStorage.getItem('qm:table-density');
+                if (['comfortable', 'compact'].includes(savedDensity)) {
+                    document.documentElement.dataset.density = savedDensity;
+                }
             } catch {
                 document.documentElement.dataset.theme = 'midnight';
                 document.documentElement.classList.add('dark');
