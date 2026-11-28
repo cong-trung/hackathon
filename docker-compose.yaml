@@ -7,12 +7,13 @@
 #
 # Optional runtime overrides (secrets, NYRA, proxies) live in .env.production:
 #   cp .env.example .env.production   # then edit values
-# Build-time: put NYRA_GIT_TOKEN=<mfg-github token with read access to nyra-services> in .env.production;
-# then plain `docker compose up -d --build` installs nyra-services.
+# Build-time: the backend installs nyra-services (no git token) directly from
+# the local checkout at
+# ./applications.manufacturing.intel.common.imi.api.nyra.nyra-services; point
+# NYRA_LOCAL_CONTEXT at another path to use a different checkout.
 #
-# If you are outside the Intel network, skip the internal-only nyra-services
-# package at build time by setting NYRA_PACKAGE_URL to an empty value:
-#   NYRA_PACKAGE_URL= docker compose up -d --build
+# To skip the internal-only nyra-services package (chat disabled), remove the
+# additional_contexts entry under hackathon-backend.
 
 services:
   hackathon-frontend:
@@ -59,10 +60,11 @@ services:
     build:
       context: ./hackathon-backend
       dockerfile: Dockerfile
-      secrets:
-        - nyra_env
+      # Local nyra-services checkout installed directly into the backend image
+      # (no git token needed).
+      additional_contexts:
+        nyra: ${NYRA_LOCAL_CONTEXT:-./applications.manufacturing.intel.common.imi.api.nyra.nyra-services}
       args:
-        NYRA_PACKAGE_URL: ${NYRA_PACKAGE_URL-git+https://mfg-github.mfg.intel.com/intel-manufacturing/applications.manufacturing.intel.common.imi.api.nyra.nyra-services.git@main}
         HTTP_PROXY: ${HTTP_PROXY:-}
         HTTPS_PROXY: ${HTTPS_PROXY:-}
         FTP_PROXY: ${FTP_PROXY:-}
@@ -108,8 +110,3 @@ services:
   #   depends_on:
   #     - redis
   #     - hackathon-backend
-
-# Backend build reads NYRA_GIT_TOKEN from this file.
-secrets:
-  nyra_env:
-    file: ./.env.production

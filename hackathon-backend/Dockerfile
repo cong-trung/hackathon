@@ -1,4 +1,13 @@
 # syntax=docker/dockerfile:1
+
+# Placeholder stage for the local nyra-services checkout. Supplying
+# `--build-context nyra=<checkout path>` (wired from NYRA_LOCAL_CONTEXT in
+# docker-compose.yaml) overrides this stage with the local source, so the
+# backend image installs nyra-services directly from the local checkout, with
+# no git token. Without the context the stage stays empty and the install is
+# skipped.
+FROM scratch AS nyra
+
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 ARG HTTP_PROXY
@@ -51,32 +60,19 @@ COPY requirements.txt /app/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --system -r requirements.txt
 
-# Optional internal-only package, installed from the NYRA git repository (the
-# devpi index is gone). Leave NYRA_PACKAGE_URL empty on external hosts to skip
-# the install; the chat endpoint then returns a clean error until the package
-# and NYRA_API_KEY are configured. Private repo: token comes from the nyra_git_token
-# secret or NYRA_GIT_TOKEN in the nyra_env secret (.env.production).
-ARG NYRA_PACKAGE_URL=git+https://mfg-github.mfg.intel.com/intel-manufacturing/applications.manufacturing.intel.common.imi.api.nyra.nyra-services.git@main
-RUN --mount=type=secret,id=nyra_git_token,required=false \
-    --mount=type=secret,id=nyra_env,required=false \
-    nyra_token=""; \
-    if [ -s /run/secrets/nyra_git_token ]; then \
-      nyra_token="$(cat /run/secrets/nyra_git_token)"; \
-    elif [ -f /run/secrets/nyra_env ]; then \
-      nyra_token="$(sed -n 's/^[[:space:]]*NYRA_GIT_TOKEN[[:space:]]*=[[:space:]]*//p' /run/secrets/nyra_env | tail -n 1 | tr -d '\r' | sed -e 's/^[[:space:]]*["'\'']//' -e 's/["'\''][[:space:]]*$//')"; \
-    fi; \
-    if [ -z "${NYRA_PACKAGE_URL}" ]; then \
-      echo "NYRA_PACKAGE_URL is empty; skipping nyra-services install"; \
-    elif [ -n "${nyra_token}" ]; then \
-      NYRA_GIT_TOKEN="${nyra_token}" GIT_TERMINAL_PROMPT=0 \
-        GIT_CONFIG_COUNT=1 \
-        GIT_CONFIG_KEY_0="credential.https://mfg-github.mfg.intel.com.helper" \
-        GIT_CONFIG_VALUE_0='!f() { echo username=x-access-token; echo "password=$NYRA_GIT_TOKEN"; }; f' \
-        uv pip install --system --native-tls "${NYRA_PACKAGE_URL}" \
-        || echo "WARNING: nyra-services install failed (private repo needs credentials); chat will be disabled. Set NYRA_GIT_TOKEN in .env.production or set NYRA_PACKAGE_URL= to skip."; \
+# Optional internal-only package, installed directly from the local
+# nyra-services checkout supplied as the `nyra` build context (see FROM
+# scratch AS nyra above); docker-compose.yaml wires that context from
+# NYRA_LOCAL_CONTEXT. With no checkout supplied the install is skipped and the
+# chat endpoint returns a clean error until the package and NYRA_API_KEY are
+# configured.
+RUN --mount=type=bind,from=nyra,source=.,target=/nyra-src \
+    if [ -f /nyra-src/pyproject.toml ]; then \
+      echo "Installing nyra-services from the local nyra build context"; \
+      uv pip install --system --native-tls /nyra-src \
+        || echo "WARNING: local nyra-services install failed; chat will be disabled."; \
     else \
-      GIT_TERMINAL_PROMPT=0 uv pip install --system --native-tls "${NYRA_PACKAGE_URL}" \
-        || echo "WARNING: nyra-services install failed (private repo needs credentials); chat will be disabled. Set NYRA_GIT_TOKEN in .env.production or set NYRA_PACKAGE_URL= to skip."; \
+      echo "No local nyra checkout in the nyra build context; skipping the nyra-services install"; \
     fi
 
 COPY . /app

@@ -111,18 +111,17 @@ optional. The backend skips the Intel CA install when `intel-ca.crt` is not in
 its build context.
 
 NYRA chat is enabled when `NYRA_API_KEY` is set in the root `.env.production`.
-The backend image installs `nyra-services` from `NYRA_PACKAGE_URL` (the Intel
-git repository) at build time; set it empty on hosts without Intel network
-access, which disables the chat endpoint. The Intel git repository is private,
-so the build needs a GitHub PAT with read access to the nyra-services repo.
-Without one, `docker compose ... up -d --build` still succeeds with chat
-disabled and a build warning. To install it, build the backend image manually:
+At build time the backend image installs `nyra-services` (no git token)
+directly from the local checkout in this repo at
+`applications.manufacturing.intel.common.imi.api.nyra.nyra-services`; point
+`NYRA_LOCAL_CONTEXT` at another path when the checkout lives elsewhere. Remove
+the `additional_contexts` entry under `hackathon-backend` in
+`docker-compose.yaml` to skip the install, which disables the chat endpoint.
+Manual build from the local checkout:
 
 ```bash
-docker build --secret id=nyra_git_token,env=NYRA_GIT_TOKEN -t hackathon-backend:latest ./hackathon-backend
+docker build --build-context nyra=./applications.manufacturing.intel.common.imi.api.nyra.nyra-services -t hackathon-backend:latest ./hackathon-backend
 ```
-
-The token is used only for that install step and is not stored in the image.
 
 Inside Docker, the NetApp share is mounted at `/app/data`, so users come from the share's `Auth/Users.csv`; the admin is bootstrapped from `QUALITY_MATRIX_ADMIN_USERNAME` and `QUALITY_MATRIX_ADMIN_PASSWORD` in the host's `.env.production` only when no active admin exists there. `data/Auth` is git-ignored, and `QUALITY_MATRIX_AUTH_SECRET` keeps tokens valid across restarts.
 
@@ -172,7 +171,7 @@ Warning: back up the share before the first deploy. Run only one backend against
 | `QUALITY_MATRIX_LOG_LEVEL`                                                         | Backend environment                             | Log level for the `app` logger (stderr); default `INFO`, invalid values fall back to `INFO`. Logged PdO emails appear at `INFO`.                                                                                                                                                                         |
 | `NYRA_API_KEY`                                                                     | Backend `.env.production`                     | Required by the chat endpoint; secret.                                                                                                                                                                                                                                                                           |
 | `NYRA_CHAT_MODEL`                                                                  | Backend `.env.production`                     | Optional chat model override; code default is `deepseek-v4.1-flash`.                                                                                                                                                                                                                                           |
-| `NYRA_PACKAGE_URL`                                                                 | Backend Docker build                            | Git URL the backend image installs `nyra-services` from; set empty to skip the install (chat then returns a clean error). Private repo: pass a PAT with `--secret id=nyra_git_token,env=NYRA_GIT_TOKEN`.                                                                                                     |
+| `NYRA_LOCAL_CONTEXT`                                                                 | Root `.env.production` / Compose build          | Path to the local `nyra-services` checkout installed directly into the backend image; `docker-compose.yaml` defaults it to `./applications.manufacturing.intel.common.imi.api.nyra.nyra-services`. No git token is involved.                                                                                     |
 | `QUALITY_MATRIX_PUBLIC_URL`                                                        | Backend `.env.production`                     | Base URL for review links in PdO emails; default `http://localhost:5173`. Production: `http://quality-matrix-vnat.intel.com`.                                                                                                                                                                                |
 | `QUALITY_MATRIX_MAIL_TRANSPORT`                                                    | Backend `.env.production`                     | PdO email transport: `outlook` (desktop Outlook COM, needs pywin32), `smtp`, or `log`. Unset defaults to `smtp` when `QUALITY_MATRIX_SMTP_HOST` is set, else `outlook` on Windows, else `log`. Log-mode output is logged at `WARNING`.                                                           |
 | `QUALITY_MATRIX_MAIL_ENABLED`, `QUALITY_MATRIX_MAIL_FROM`                        | Backend `.env.production`                     | Final-submit PdO emails; default enabled. A final submit sends one group email to all PdO owners and product-group addresses (not one email each). From is always the configured sender (default `ba-chu-YP@intel.com`); the submitter's email is set as Reply-To when present. `QUALITY_MATRIX_MAIL_ENABLED=false` forces `log` transport.                |
@@ -215,7 +214,7 @@ The stale Browserslist data warning at frontend startup is harmless.
 | Quality Matrix (PYPCS; matrix mode, form mode removed) | `/pypcs`                         | `/pypcs/modules`, `/pypcs/questions`, `/pypcs/submissions`, `/pypcs/matrix-submission`, and related `/pypcs/*` endpoints | `QualityMatrix/PYPCS_Submissions.csv`, `QualityMatrix/PYPCS_SubmissionCells.csv`, `QualityMatrix/Settings/PYPCS_Modules.csv`, `QualityMatrix/Settings/PYPCS_Questions.csv`, `QualityMatrix/Settings/PYPCS_QuestionModuleMap.csv`, `QualityMatrix/Settings/Operation_Process_Step.csv` |
 | View 2                                                 | `/view-2`                        | `/pypcs/action-items` and `/pypcs/action-items/options`                                                                        | `View2/PYPCS_ActionItems.csv`                                                                                                                                                                                                                                                                   |
 | View 3                                                 | `/view-3`                        | `/pypcs/product-action-matrix`, `/pypcs/product-action-matrix/rows`, `/pypcs/product-action-matrix/export`                   | `View3/PYPCS_ProductActionDecisions.csv` plus Quality Matrix submissions/cells, Quality Matrix module settings, and `View2/PYPCS_ActionItems.csv`                                                                                                                                             |
-| Chat                                                   | `/chat`                          | `/chat` (health: `/chat/health`)                                                                                               | Requires an active `NYRA_API_KEY` and `nyra-services` (installed from an Intel git URL, not in `requirements.txt`). Answers are grounded in a live data snapshot plus per-question row retrieval from the data files; XRB comes from `<DATA_DIR>/XRB.csv`. UI built with Ant Design X.                                                        |
+| Chat                                                   | `/chat`                          | `/chat` (health: `/chat/health`)                                                                                               | Requires an active `NYRA_API_KEY` and `nyra-services` (installed from the local checkout, not in `requirements.txt`). Answers are grounded in a live data snapshot plus per-question row retrieval from the data files; XRB comes from `<DATA_DIR>/XRB.csv`. UI built with Ant Design X.                                                        |
 
 The GL-MQR proxy path and FastAPI route do not currently match; see the API
 routers before relying on that page. View 2 supports adding and editing action

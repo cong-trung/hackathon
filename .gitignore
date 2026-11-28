@@ -16,3 +16,4 @@ node_modules/
 !.env.example
 
 intel-ca.crt
+applications.manufacturing.intel.common.imi.api.nyra.nyra-services
