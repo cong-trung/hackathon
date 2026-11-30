@@ -219,7 +219,6 @@ def test_write_uses_authenticated_identity():
             json={
                 "actionable_item": "Test action",
                 "reference": "REF-1",
-                "owner": "TRB",
                 "module": ["STHI"],
                 "update_by": "forged-user",
             },

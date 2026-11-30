@@ -53,7 +53,6 @@ class PYPCSActionItemRequest(BaseModel):
     xvi_tool_comment: str = Field(default="", max_length=5000)
     lts_ball: list[str] = Field(default_factory=list, max_length=100)
     hdmx_ap_pan: list[str] = Field(default_factory=list, max_length=100)
-    owner: str = Field(default="", max_length=5000)
     update_by: str = Field(default="", max_length=5000)
     scenario: str = Field(default="", max_length=5000)
 
@@ -64,7 +63,6 @@ class PYPCSActionItemRequest(BaseModel):
         "reference",
         "description",
         "xvi_tool_comment",
-        "owner",
         "update_by",
         "scenario",
         mode="before",

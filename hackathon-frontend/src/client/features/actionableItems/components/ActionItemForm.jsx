@@ -46,13 +46,6 @@ import {
     PopoverContent,
     PopoverTrigger,
 } from '@/shared/components/ui/popover';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/shared/components/ui/select';
 import { Textarea } from '@/shared/components/ui/textarea';
 
 const applicabilityFields = [
@@ -91,18 +84,10 @@ const schema = (options) => z
         xvi_tool_comment: z.string(),
         lts_ball: z.array(z.string()),
         hdmx_ap_pan: z.array(z.string()),
-        owner: requiredText('Owner'),
-        owner_other: z.string(),
         scenario: z.string(),
         ...Object.fromEntries(applicabilityFields.map(({ name }) => [`${name}_other`, z.string()])),
     })
     .superRefine((values, context) => {
-        if (values.owner === 'Other') {
-            const result = customText('Please specify the owner.').safeParse(values.owner_other);
-            if (!result.success) {
-                context.addIssue({ code: 'custom', path: ['owner_other'], message: result.error.issues[0].message });
-            }
-        }
         applicabilityFields.forEach(({ name }) => {
             if (options?.fields?.[name]?.includes('Other') && values[name].includes('Other')) {
                 const result = customText('Please specify the Other value.').safeParse(values[`${name}_other`]);
@@ -151,8 +136,6 @@ function defaults(item, options) {
             }),
         ),
         xvi_tool_comment: item?.xvi_tool_comment ?? '',
-        owner: item?.owner && options?.owner?.includes(item.owner) ? item.owner : item?.owner ? 'Other' : '',
-        owner_other: item?.owner && !options?.owner?.includes(item.owner) ? item.owner : '',
         scenario: item?.scenario ?? '',
     };
 }
@@ -291,7 +274,6 @@ export default function ActionItemForm({ item, onClose, onReload }) {
     }, [options, loadedItem, reset, isDirty]);
     const selectedTools = useWatch({ control: form.control, name: 'xvi_tool_type' });
     const selectedModules = useWatch({ control: form.control, name: 'module' });
-    const selectedOwner = useWatch({ control: form.control, name: 'owner' });
     const [createItem, { isLoading: isCreating }] = useCreateActionItemMutation();
     const [updateItem, { isLoading: isUpdating }] = useUpdateActionItemMutation();
     const saving = isCreating || isUpdating;
@@ -317,10 +299,8 @@ export default function ActionItemForm({ item, onClose, onReload }) {
     }
 
     async function onSubmit(values) {
-        const { owner_other, ...fields } = values;
         const payload = {
-            ...fields,
-            owner: values.owner === 'Other' ? owner_other.trim() : values.owner,
+            ...values,
             ...Object.fromEntries(
                 applicabilityFields.map(({ name }) => [
                     name,
@@ -444,42 +424,6 @@ export default function ActionItemForm({ item, onClose, onReload }) {
                                             <FormItem className="sm:col-span-2">
                                                 <FormLabel>Multiple tools comment *</FormLabel>
                                                 <FormControl><Textarea rows={2} {...field} /></FormControl>
-                                                <FormMessage />
-                                            </FormItem>
-                                        )}
-                                    />
-                                )}
-                                <FormField
-                                    control={form.control}
-                                    name="owner"
-                                    render={({ field }) => (
-                                        <FormItem>
-                                            <FormLabel>Owner *</FormLabel>
-                                            <Select onValueChange={(value) => {
-                                                field.onChange(value);
-                                                if (value !== 'Other') form.setValue('owner_other', '');
-                                            }} value={field.value}>
-                                                <FormControl>
-                                                    <SelectTrigger><SelectValue placeholder="Select owner" /></SelectTrigger>
-                                                </FormControl>
-                                                <SelectContent>
-                                                    {(options?.owner ?? []).map((owner) => (
-                                                        <SelectItem key={owner} value={owner}>{owner}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                            <FormMessage />
-                                        </FormItem>
-                                    )}
-                                />
-                                {selectedOwner === 'Other' && (
-                                    <FormField
-                                        control={form.control}
-                                        name="owner_other"
-                                        render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel className="sr-only">Please specify owner</FormLabel>
-                                                <FormControl><Input placeholder="Please specify owner" {...field} /></FormControl>
                                                 <FormMessage />
                                             </FormItem>
                                         )}

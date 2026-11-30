@@ -710,7 +710,7 @@ def test_action_items_page_sorting(env):
     assert [i["nbr"] for i in fetch("nbr", "asc")] == [i["nbr"] for i in full][:200]
     desc = [i["nbr"] for i in fetch("nbr", "desc")]
     assert desc == sorted((i["nbr"] for i in full), reverse=True)[:200]
-    for key in ("event_id", "actionable_item", "owner"):
+    for key in ("event_id", "actionable_item", "update_by"):
         values = [str(i[key]).casefold() for i in fetch(key, "asc")]
         assert [_natural(v) for v in values] == sorted(_natural(v) for v in values)
     stamps = [i["updated_at"] for i in fetch("updated_at", "desc")]
@@ -724,7 +724,7 @@ def test_action_items_without_view_is_unchanged(env):
     nbrs = [i["nbr"] for i in body["items"]]
     assert nbrs == sorted(nbrs)
     ignored = client.get(
-        ACTION_ITEMS, params={"module": "STHI", "q": "zz", "sort": "owner", "limit": 1}
+        ACTION_ITEMS, params={"module": "STHI", "q": "zz", "sort": "update_by", "limit": 1}
     )
     assert ignored.json() == body
 
@@ -1424,11 +1424,11 @@ def test_action_items_page_column_filters(env):
     full = client.get(ACTION_ITEMS).json()["items"]
     page_params = {"view": "page", "limit": 200}
 
-    owner_item = next(item for item in full if item["owner"].strip())
-    needle = owner_item["owner"].strip()[:3].casefold()
-    by_owner = client.get(ACTION_ITEMS, params={**page_params, "f__owner": needle}).json()
-    assert owner_item["nbr"] in {item["nbr"] for item in by_owner["items"]}
-    assert all(needle in item["owner"].casefold() for item in by_owner["items"])
+    updated_item = next(item for item in full if item["update_by"].strip())
+    needle = updated_item["update_by"].strip()[:3].casefold()
+    by_update_by = client.get(ACTION_ITEMS, params={**page_params, "f__update_by": needle}).json()
+    assert updated_item["nbr"] in {item["nbr"] for item in by_update_by["items"]}
+    assert all(needle in item["update_by"].casefold() for item in by_update_by["items"])
 
     module_item = next(item for item in full if item["module"])
     module = module_item["module"][0]

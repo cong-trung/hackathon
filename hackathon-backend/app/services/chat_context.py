@@ -132,12 +132,9 @@ def _action_items_section() -> str:
         return ""
     summary = f"View 2 action items: {len(rows)} rows"
     modules = _counts(rows, "module", 10)
-    owners = _counts(rows, "owner", 5)
     if modules:
         summary += f" (module: {modules})"
     summary += "."
-    if owners:
-        summary += f" Owners: {owners}."
     latest = max(((row.get("updated_at") or "").strip() for row in rows), default="")
     if latest:
         summary += f" Latest update: {latest}."

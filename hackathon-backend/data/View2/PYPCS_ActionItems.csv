@@ -1,21 +1,132 @@
-﻿nbr,event_id,module,ar_follow_up,actionable_item,reference,description,package,bare_die_lid,foveros,segment,xvi_tool_type,xvi_tool_comment,lts_ball,hdmx_ap_pan,owner,update_by,scenario,updated_at
-1,11899213,HDMx,,CMMS golden file require to be updated during NPI for flawless operation without part mixing risk.,"Audit ID 11899213, finding ID 187126",CMMS Golden file need to be tracked for all product,All,All,All,All,Multiple,,All,All,TRB,Luan,"1. TEGt owned xRB, CA owned by TED",2026-10-01T02:05:35Z
-2,12172696,HDMx,,Optimize Deactuate Work Flow with function check V3 valve.,"DRB#12172696
-http://xccb2.intel.com/Documents/DocumentWorkspace.aspx?DocumentID=2134537","CX1 de-actuate WF optimize enable function check valve V3 ( if having sensor) trigger. Alarm pop up when deactuate wf fail. WP link: ""HDMx MTLU281&MTLH682 de-actuate workflow optimization and update recipe [Class IV]"". WP mentioned can proliferation this pratice for other CX1 products.
-http://xccb2.intel.com/Documents/DocumentWorkspace.aspx?DocumentID=2134537",All,All,All,All,Multiple,,All,CX1,Module Engineer,Luan,"2. Module owned xRB, CA own by TRB",2026-10-01T02:05:35Z
-3,12254083,HDMx,procedure -> remove,Enhance EGDI conversion procedure to replace Gasket in CX1 AP,DRB#12254083,Apply for all CX1 AP when doing EGDI conversion,All,All,All,All,Multiple,,All,CX1,TRB,Luan,who will hold accountable as project lead?,2026-10-01T02:05:35Z
-4,11730668,HDMx,"Consider to remove,  notify team #4",HDMX personality card wrongly. Retire PC rev 02 ( CDAT action). Control method at VNAT: Follow golden file tracking during conversion and repair,MRB#11730668,RPLP282 TIU RPLP213T1461 wrongly used ADLP282 personality card (PC). Applicable for RPL and ADLP (CX1),BGA,Bare die,NA,Mobile,DVI,,NA,CX1,TRB,Luan,,2026-10-01T02:05:35Z
-5,12514877,HDMx,Update PTL xRB#,"Distinguish collateral name for product which have multiple process use using different physical collateral ( LNL, PTL) has BGA&LGA TIU, AP by TP check naming convention",DRB# 12514877,To prevent cell testing if mistakenly wrong physical AP or TIU. TP check collateral name and trigger alarm ( Products based),All,All,Foveros,Mobile,DVI,,All,All,TRB,Luan,,2026-10-01T02:05:35Z
-6,10989444,HDMx,,Verify pogo-pin max current specification vs. max drawn current by TP demand,"DRB# 10989444
-https://jira.devtools.intel.com/browse/ADFM7-687",Tp Claim limit higher than ADLM282 pogo pin ( 144G3). Pogo pin change to prevent burnt pin as TP current limit higher than pogo pin capability (refer bin 9901),All,All,All,All,All,,All,All,TRB,Luan,,2026-10-01T02:05:35Z
-7,11305139,HDMx,,Enable PCS for VCC MEASUREMENT FIVR_VLOAD_VCCVDDQ (or equivalent test name) to detect out of range or stuck value,L3E MRB #11305139,"Learning from ADL/RPL product family which observed stuck value (stuck at <0 instead of normal positive value) in VCC VLOAD measurement due to HW marginality. For any NPI product, PdO needs to check with TP owner (RPE/MPE) the test name and TP kill limit. PCS control limit can be based on TP Kill limit (parametric or bin-based) or statistical limit.",All,All,All,Client Desktop|Client mobile,All,,All,All,TRB,Luan,,2026-10-01T02:05:35Z
-8,10997731,HDMx,,Enable PCS MainPedTemp and MainRtdTemp0 Monitoring To Prevent Burnt AP Heater,DRB #10997731,"Applied for all ADL, RPL products and onwards",All,All,All,Client Desktop|Client mobile,All,,All,All,TRB,Luan,,2026-10-01T02:05:35Z
-9,11387994,HDMx,Check with Hoka sub-app name,Enable Sub-app SI-E-SUB-B-STDR (BGA products stain on ball),"DRB# 11387994
-DRB# 11501439","POR subapp to catch  LTIM stain on substrate ballside (developed by TD from MTLU281 onward), target replace E-App FMDR1",BGA,All,All,Client mobile|5G|SOC|Server|Graphic|Chipset(PCH),All,,NA,All,TRB,Luan,,2026-10-01T02:05:35Z
-10,11387994,HDMx,,E-subapp FMDR1 (ADLP/RPLP),"DRB# 11387994
-DRB# 11501440","E-subapp to catch LTIM stain on substrate ballside with PyPCS E-app enable, applicable for ADLP/ RPLP.  Other bare die follow STDR sub app (Sub-app SI-E-SUB-B-STDR)",BGA,Bare die,NA,Mobile,DVI,,NA,CX1,TRB,Luan,,2026-10-01T02:05:35Z
-11,11120764,HDMx,,E-subapp SI-E-SUB-T-STAIN (BGA products transparent stain on sub),"DRB# 11120764
+﻿nbr,event_id,module,ar_follow_up,actionable_item,reference,description,package,bare_die_lid,foveros,segment,xvi_tool_type,xvi_tool_comment,lts_ball,hdmx_ap_pan,update_by,scenario,updated_at
+1,12514877,HDMx,Update PTL xRB#,Implement anti-mixing for product which use different collateral design and/or handler configuration for different sockets or operations,DRB# 12514877,"To prevent units from being tested under wrong hardware (TIU, AP, Tester, DKM, etc.). Anti-mixing method can be TP XIU_CHECK and Lot Set-up Workflow. Example: LNL Class vs. EQA; PTL TOB (Test On Ball) vs. PTL TOL (Test On Land); Dual POR HFE and EDGI.",All,All,Foveros,Mobile,DVI,"",All,All,Luan,"",2026-11-30T13:51:28Z
+2,11305139,HDMx,"",Enable PCS for VCC MEASUREMENT FVIR/DLVR (e.g. FIVR_VLOAD_VCCVDDQ or equivalent test name) to detect out of range or stuck value,L3E MRB #11305139,"Learning from ADL/RPL product family which observed stuck value (stuck at <0 instead of normal positive value) in VCC VLOAD measurement due to HW marginality. For any NPI product, PdO needs to check with TP owner (RPE/MPE) the test name and TP kill limit. PCS control limit can be based on TP Kill limit (parametric or bin-based) or statistical limit.",All,All,All,Client Desktop|Mobile,All,"",All,All,Viet Tri,"",2026-11-30T13:51:28Z
+3,11305139,HDMx,Remove -> stick with statistical limit to control HW variation,Request TP limit for  NEGATIVE VCC MEASUREMENT FIVR_VLOAD_VCCVDDQ_LC,L3E MRB #11305139,"Learning from ADL/RPL product family which observed stuck value (stuck at <0 instead of normal positive value) in VCC VLOAD measurement due to HW marginality. For any NPI product, PdO needs to check with TP owner (RPE/MPE) the test name and TP kill limit. PCS control limit can be based on TP Kill limit (parametric or bin-based) or statistical limit.","","","","","","","","","","",2026-11-30T13:51:28Z
+4,11387994,HDMx,Check with Hoka sub-app name,Enable Sub-app SI-E-SUB-B-STDR (BGA products stain on ball),"DRB# 11387994
+DRB# 11501439","POR subapp to catch  LTIM stain on substrate ballside (developed by TD from MTLU281 onward), target replace E-App FMDR1",BGA,All,All,Client mobile|5G|SOC|Server|Graphic|Chipset(PCH),All,"",NA,All,Luan,"",2026-11-30T13:51:28Z
+5,11387994,HDMx,"",E-subapp FMDR1 (ADLP/RPLP),"DRB# 11387994
+DRB# 11501440","E-subapp to catch LTIM stain on substrate ballside with PyPCS E-app enable, applicable for ADLP/ RPLP.  Other bare die follow STDR sub app (Sub-app SI-E-SUB-B-STDR)",BGA,Bare die,"",Mobile,DVI,"",NA,CX1,Luan,"",2026-11-30T13:51:28Z
+6,11120764,HDMx,"",E-subapp SI-E-SUB-T-STAIN (BGA products transparent stain on sub),"DRB# 11120764
 DRB# 11617609
-DRB# 11697472",E-subapp to catch transparent stain on substrate with CSR or PyPCS enable for CA trigger.,BGA,Bare die,All,Mobile|SOC|Chipset(PCH)|Graphic,All,,NA,All,TRB,Luan,,2026-10-01T02:05:35Z
-12,11697472,HDMx,,Enable PCS_STIM_LTIM_PUSH_2 (Detection of TSP bare die prods LTIM push regulator failed),DRB#11697472,"To prevent LTIM push regulator fail while running at tool. Applicable for TSP bare die (TSP lid product have LTIM shield so have no issue), condension prevention -TSP: LTIM push to flow air/ CX1: Vacuum valve, if design use vacuum valve connect to sensor V3 then move to action in col ""PCS_STIM_MainAinVoltage_2_Max"", if not V3, high risk - run to fail)",BGA,Bare die,NA,Mobile|SOC|Graphic,DVI,,NA,All,TRB,Luan,,2026-10-01T02:05:35Z
-13,,HDMx,,PCS_STIM_MainAinVoltage_2_Max (Detection of CX1 Vacuum V3 failed),"Learning from YI, start from RPLP682 product","Detection of Vacuum V3 failed (applicable for products run with CX1 Pan use V3) - Required: pedestal vacuum connect to sensor V3 / Module recipe logged token - based on pedestal design, if not V3 connected, high risk - run to fail - TRB request",All,Bare die,All,Mobile|Server,DVI,,NA,CX1,TRB,Luan,,2026-10-01T02:05:35Z
+DRB# 11697472",E-subapp to catch transparent stain on substrate with CSR or PyPCS enable for CA trigger.,BGA,Bare die,All,Mobile|SOC|Chipset(PCH)|Graphic,All,"",NA,All,Luan,"",2026-11-30T13:51:28Z
+7,12276401,HDMx,"",Remove GPIO Check and add-in delay 10s,MRB#12276401,"Remove GPIO Check and add-in delay 10s lot set-up Workflow to prevent AP-PNB arm crash. Applicable for all CX1, CX1_LFF, HPT Pan Types.
+FWP: https://xccb2.intel.com/Documents/DocumentWorkspace.aspx?DocumentID=2256240",All,All,All,All,All,"",All,All,Viet Tri,"",2026-11-30T13:51:28Z
+8,12206541,HDMx,"",Turn off unused LTIM valves in module recipe,DRB#12206541,"Disable unused LTIM dispense valves in CX1_Actuate.py to prevent unnecessary leakage due to built-up pressure. Implementation: change prime function setting from ""0"" to ""-1""  which can turn off LTIM valves D1/D3 effectively.
+Scope: applicable to all CX1 pan products which use same workflow.
+
+FWP: #https://xccb2.intel.com/Documents/DocumentWorkspace.aspx?DocumentID=2137531",All,All,All,All,All,"",All,CX1,Viet Tri,"",2026-11-30T13:51:28Z
+9,12298158,HDMx,"",Lock-step implementation (LSI) any module recipe change which affects TRB set-up in pre- and post-PRQ,SA #12298158_ Finding #189905: Force Percentage (DF/TF) Gap between Module Recipe and TRB calibration,Any module recipe change which affects TRB set-up in pre- and post-PRQ need an LSI to update at TRB since TRB Metrology does not sync with online (Netapp/RMS) recipe but using a local copy. TF/DF Force value is one of high risk items which can be missed if Module updates during ES/QS/pre-PRQ without informing TRB in FWP. Less likely to change after PRQ but need to involve stakeholder if affects,All,All,All,All,All,"",All,All,Viet Tri,"",2026-11-30T13:51:28Z
+10,11313333,HDMx,"",Enable LTTC Thermal Monitoring to screen out bad AP HW causing test unit overtemp at LTTC 20C,"DRB#11313333
+DRB#12250763","Enable Parametric PCS for LTTC SOT  to screen out marginal AP HW which causes high temp SOT at LTTC 20 deg. C (undertest risk) since TP does not enable kill mode for LTTC SOT out of guardband.
+Apply for any products which have LTTC content and TP isn't kill mode for LTTC thermal.
+N-reviewed: product have TP kill (then then set-up PCS rule for respective bin 97xx of LTTC SOT out of guardband)
+NA: product/TP does not enable LTTC",All,All,All,All,All,"",All,All,Viet Tri,"",2026-11-30T13:51:28Z
+11,12164331,HDMx,"",Enable PCS rule for DTS_MAX with UCL/LCL,"DRB#12164331
+DRB #11228886","Learning from Lunar Lake (LNL), enable PCS rule for DTS_MAX with both Upper Control Limit (UCL - burnt-risk concern) and Lower Control Limit (LCL - undertest concern) to timely detect and stop marginal AP hardware. Product owner verify TP kill limit (USL/LSL) with TP owner for reference and risk assessment only. Recommend to use statistical limit control (3 sigma) rather than relying on TP kill limits.",All,All,All,Client Desktop|Mobile,All,"",All,All,Viet Tri,"",2026-11-30T13:51:28Z
+12,11460909,HDMx,"",Enable HDMX_DTS_slope_Check_per_Socket,"DRB L3E#11460909
+DRB L3E#11458506","","","","","","","","","",Viet Tri,"",2026-11-30T13:51:28Z
+13,11228886,HDMx,"Consolidate DTS_MAX Min & DTS_MAX into one rule for DTS_MAX UCL/LCL, remove duplicate",Enable PCS_DTSMAX,DRB #11228886,"","","","","","","","","",Viet Tri,"",2026-11-30T13:51:28Z
+14,11323342,HDMx,"Remove, only applicable for RPL, ADL","Enable back DTS Trim rule for RPL, ADL family and forward (follow PCS check list)",DRB L3E#11323342,One-time clean-up in Quality TF Q1'2025,"","","","","","","","",Viet Tri,"",2026-11-30T13:51:28Z
+15,11249219,HDMx,Removed,PCS DTS Retest Analysis Add-in UCL and Second Analysis Attribute --> PCS DTS Trim,DRB L3E#11249219,"","","","","","","","","",Truong Ly,"",2026-11-30T13:51:28Z
+16,11899213,HDMx,"Removed (covered in FWP QC, comply to FWP Check-out)",CMMS golden file require to be updated during NPI for flawless operation without part mixing risk.,"Audit ID 11899213, finding ID 187126",CMMS Golden file need to be tracked for all product,All,All,All,All,Multiple,"",All,All,Luan,"",2026-11-30T13:51:28Z
+17,12172696,HDMx,"",Optimize Deactuate Work Flow with function check V3 valve.,"DRB#12172696
+http://xccb2.intel.com/Documents/DocumentWorkspace.aspx?DocumentID=2134537","CX1 de-actuate WF optimize enable function check valve V3 ( if having sensor) trigger. Alarm pop up when deactuate wf fail. WP link: ""HDMx MTLU281&MTLH682 de-actuate workflow optimization and update recipe [Class IV]"". WP mentioned can proliferation this pratice for other CX1 products.
+http://xccb2.intel.com/Documents/DocumentWorkspace.aspx?DocumentID=2134537",All,All,All,All,Multiple,"",All,CX1,Luan,"",2026-11-30T13:51:28Z
+18,2358502,HDMx,"","1/ Route 2 vacuum valve to vacuum sensor, remove 1 vacuum valve 
+2/ Update Module recipe De-actuation WF
+3/ Updte module recipe_ STIM file 
+4/ Update TRB AP Diagnostic Workflow",https://xccb2.intel.com/Documents/DocumentWorkspace.aspx?DocumentID=2358502,"The CX1 vacuum valve controls the withdrawal of LTIM and LTIM evaporation. When this valve fails, LTIM or LTIM evaporation cannot be completely removed after testing, resulting in stain marks on the die, stiffener, or ball areas of the unit. 
+This change is on AP hardware, module recipe and TRB workflow to enable the vacuum valve faulty  detection ability",All,All,All,All,Multiple,"",All,CX1,Luan,"",2026-11-30T13:51:28Z
+19,10989444,HDMx,"",Verify pogo-pin max current specification vs. max drawn current by TP demand (pogo-pin/elastomer),"DRB# 10989444
+https://jira.devtools.intel.com/browse/ADFM7-687",Tp Claim limit higher than ADLM282 pogo pin ( 144G3). Pogo pin change to prevent burnt pin as TP current limit higher than pogo pin capability (refer bin 9901),All,All,All,All,All,"",All,All,Luan,"",2026-11-30T13:51:28Z
+20,10997731,HDMx,"",Enable PCS MainPedTemp and MainRtdTemp0 Monitoring To Prevent Burnt AP Heater,DRB #10997731,"Applied for all ADL, RPL products and onwards",All,All,All,Client Desktop|Mobile,All,"",All,All,Luan,"",2026-11-30T13:51:28Z
+21,11697472,HDMx,"",Enable PCS_STIM_LTIM_PUSH_2 (Detection of TSP bare die prods LTIM push regulator failed),DRB#11697472,"To prevent LTIM push regulator fail while running at tool. Applicable for TSP bare die (TSP lid product have LTIM shield so have no issue), condension prevention -TSP: LTIM push to flow air/ CX1: Vacuum valve, if design use vacuum valve connect to sensor V3 then move to action in col ""PCS_STIM_MainAinVoltage_2_Max"", if not V3, high risk - run to fail)",BGA,Bare die,All,Mobile|SOC|Graphic,DVI,"",NA,TSP,Luan,"",2026-11-30T13:51:28Z
+22,"",HDMx,"",PCS_STIM_MainAinVoltage_2_Max (Detection of CX1 Vacuum V3 failed),"Learning from YI, start from RPLP682 product","Detection of Vacuum V3 failed (applicable for products run with CX1 Pan use V3) - Required: pedestal vacuum connect to sensor V3 / Module recipe logged token - based on pedestal design, if not V3 connected, high risk - run to fail - TRB request",All,Bare die,All,Mobile|Server,DVI,"",NA,CX1,Luan,"",2026-11-30T13:51:28Z
+23,11212830,HDMx,"",PCS auto down AP for cleaning,DRB #11212830,"Derived from stain on lid - grid pattern issue on RPLS8161 (DT LGA) & other DT platform, recommend NPI to set-up cycle-based auto-down PCS for AP cleaning to control MI01.",LGA,All,All,All,All,"",All,All,Luan,"",2026-11-30T13:51:28Z
+24,11460909,HDMx,"",Enable PCS_STIM_MainAinVoltage_3_Mean (CX1 products),"DRB L3E#11460909
+DRB L3E#11458506","Check analog signal of LTIM dispense pressure to detect marginal incoming flow caused by Handler LTIM valve, pump and pipe system. It's direct control instead of relying on DTS TRIM/DTS MAX measurement.",All,All,All,All,All,"",All,CX1,Hue,"",2026-11-30T13:51:28Z
+25,12301143,HDMx,"",Verify DFC offset value by follow the detail procedure inside spec L2 AP_75-6038 & NPI checklist for TSP AP,DRB#12301143,"Deriving from MRB L1 - BMG G21 (2025) learning, screening the DFC calibration sheet and found wrong offset value set in standard files which caused out-of-DFC TSP AP escapeed to production. Require TRB Engineer to verify DFC offset based on DKM design value with die/package before Module Qual.",All,All,All,All,All,"",All,TSP,Luan,"",2026-11-30T13:51:28Z
+26,12313238,HDMx,"","Implement BKM "" Kapton Tape Installation"" if applicable for NPI product to prevent VCTIM debris drops onto TIU socket and substrate",DRB#12313238,Review the product DKM & retainer design in NPI phase and assess if need to add the Kapton tape to AP retainer so that it can prevent VCTIM debris dropping ont TIU socket on unit's substrate.,All,All,All,All,All,"",All,All,Luan,"",2026-11-30T13:51:28Z
+27,12737913,HDMx,"",Update the De-actuation Work Flow to trigger the abnormal Actuation Pan if the LTIM seal ring having abnormal or missing,DRB#12737913,The LTIM seal ring is missing or dropped lead to LTIM leak& left the stain on the lid surface after evaporation. Any dropped or missing seal with induce a signal of MainAinVoltage_2 higher than a good reference value (~0.62 vs good one ~0.3). This signal can be caught during Vacuum V3 withdraw LTIM in De-actuate WF. This item is applied for product having lid & processed with AP CX1 pan.,All,Lidded,All,Server|5G|Client Desktop,All,"",All,CX1,Luan,"",2026-11-30T13:51:28Z
+28,"",HDMx,Review crack/EDM signature bin based on product learning,Bin8Bin159x (Die crack 159x),"","Enable follow product level, based on bin faillure. 
+Hold lot: Y
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+29,"",HDMx,"",PBIC Vmin,"","Enable follow product level, based on token failure. (PdO provide TP name % and  Reps get token name from TRACE) 
+Hold lot: Y
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+30,"",HDMx,"",Sky map,"","Enable follow product level, based on bin failure (cover for all bin failure- [bin 8->99])
+Hold lot: N
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+31,"",HDMx,"",B8B99 Aggegration,"","Enable follow product level, based on bin failure [bin 8 and 99 only]
+Hold lot: N
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+32,"",HDMx,"",FIVR/DLVR,"","Enable follow product level, based on token failure. (PdO provide TP name % and  Reps get token name from TRACE) 
+Hold lot: Y
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+33,"",HDMx,"",AntiMixing_Tester,"","Enable follow product level, Based on Tester config (GEN 2 ; GEN 2E; run alls)
+Hold lot: N
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+34,"",HDMx,"",Device kit,"","Enable by device kit type (product level - Reuse or new device kit)
+Hold lot: N
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+35,"",HDMx,"",DTS Slope,"","Enable follow product level, based on token failure. (PdO provide TP name % and  Reps get token name from TRACE). Apply mobile/ client only, ADL onward.
+Hold lot: Y
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+36,"",HDMx,"",ISL,"","Enable follow product level by operation (PPV /EQA / FUSE/ Class Cold trace to Class (hot or cold)/ FUSE/ EQA)….); data trigger bin failure of opertion trigger.
+Hold lot: Y
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+37,"",HDMx,"",PyPCS,"","Enable follow product level by DVI operation 
+Hold lot: Y (based on specific loss code)
+Down HW: Y","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+38,"",HDMx,"",ADVI/DVI IA,"","Enable by default. Check with DVI/ADVI module: enable or not ?
+Hold lot: based on RFC 121-2741
+Down HW: based on RFC 121-2741
+- ADVI IA LGA bottom side
+- DVI IA LGA bottom side
+- DVI IA BGA top/bottom side","","","","","","","","",Nhu Quynh,"",2026-11-30T13:51:28Z
+39,"",HDMx,"",Cell level bin-based,"","Enable by default. Check with DVI/ADVI module: enable or not ?
+Hold lot: based on RFC 121-2741
+Down HW: based on RFC 121-2741
+- ADVI IA LGA bottom side
+- DVI IA LGA bottom side
+- DVI IA BGA top/bottom side","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+40,"",HDMx,"",Lot level bin-based,"","Bin8 (VCC)
+Bin15 (Open)
+Bin15_DieCrack_EDM, Bin9 (Leakage), 
+Bin10 (Short),
+Bin11 (VIX), Bin13 (VOX), Bin97 (Thermal Diode), Bin98/99 (HW/SW alarm)
+Bin9901_other/Bin9901_tester,
+Bin25/ Bin46/Bin48/ Bin51/Bin54/ Bin75 ( /O Bins as needed) BinXofY_QA_FUSE","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+41,"",HDMx,"","LowYield monitoring 
+(All Bins)","","- Bin9801: Software alarm Add more FB9531 if needed (from TOS 3.10xx)
+- Setup Bins: 
+Missing DFF: IB53
+ISEED ; Lot Level: IB92
+Config generic lot level : IB14,IB19,IB27,IB28,IB31,IB42,IB45,IB49,IB53,IB60,IB62,IB90,IB92,IB93,IB94","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+42,"",HDMx,"",LowYield monitoring (Contact Bins),"","Low Yield rule for All Bins
+Low_Yield_Contact_Bin (Bins=""IB8,IB9,IB10,IB11,IB13,IB15"")","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+43,"",HDMx,"",Parametric_HFE_IN_TEMP,"","To moniter chiller health by monitoring HFE in temp to the AP
+Using token PCS_STIM_AP_HFE_IN_TEMP_MEAN","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+44,"",HDMx,"",Parametric_StuckDiode,"",Detect stuck diode using token PCS_STIM_DIODET_UEIDATAX_STD. Check available token on ituff file,"","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+45,"",HDMx,"",Parametric_Bad_diode_hot,"","To check for bad diode reading at start of test. Check ituff for token
+PCS_CHECKDIEFORCEX or covered by Bin97xx","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+46,"",HDMx,"",Parametric_Heater_Monitor,"","Apply for CX1 products
+To detect if a heater is defective (will show zero current)
+2024.50.AT Integrated CCB.37.PCS
+Parametric_Heater_Monitor use Token:
+PCS_STIM_RAWHEATINGCURRENT_X_MAX","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+47,"",HDMx,"","Thermal monitoring 
+(DTSMIN)","","Minitor thermal head variation. Check with PDE if tokens are enabled (PCS_DTSMIN_XXX)
+Request enable from WW04'25","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+48,"",HDMx,"",CatalystPassThroughDefinition,"",Must have,"","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+49,"",HDMx,"",Efuseduplication/DoubleStack,"",Must have,"","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+50,"",HDMx,"",Rule for detecting bent substrate using open diode rule,"","TSP: Bin9985 and SOTx = 255.9
+CX1: Binxxx and compare SOTX (Based on historical cases to avoid invalid trigger)","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+51,"",HDMx,"","Set up the MCBO goal, Limit for SOT/TJDroop/Tjrise on Catalyst","","Follow wiki intruction 
+https://wiki.ith.intel.com/pages/viewpage.action?spaceKey=STTDTestProcessCOP&title=PCS+Related+BKM+Archives","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+52,"",HDMx,"",Using PCS Recipe Checker to check any error,"",Use Skyhook to check errors before release to production,"","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+53,"",HDMx,AR: Hue fill-up info,EDM Bin 46 Server Only,DRB#,"","","","","","","","","",Hue,"",2026-11-30T13:51:28Z
+54,12254083,HDMx,procedure -> remove,Enhance EGDI conversion procedure to replace Gasket in CX1 AP,DRB#12254083,Apply for all CX1 AP when doing EGDI conversion,All,All,All,All,Multiple,"",All,CX1,Luan,"",2026-11-30T13:51:28Z
+55,11730668,HDMx,Removed,HDMX personality card wrongly. Retire PC rev 02 ( CDAT action). Control method at VNAT: Follow golden file tracking during conversion and repair,MRB#11730668,RPLP282 TIU RPLP213T1461 wrongly used ADLP282 personality card (PC). Applicable for RPL and ADLP (CX1),BGA,Bare die,"",Mobile,DVI,"",NA,CX1,Luan,"",2026-11-30T13:51:28Z
+56,"",HDMx,Remove as single POR - Chrome Pedestal on CX1 Moving forward 2026? Tooling Design confirm? (NVL S8C is last product on TSP)?,Intercept Chrome Pedestal for Lid products run TSP Pan,N/A,"","","","","","","","","","","",2026-11-30T13:51:28Z
+57,11103544,HDMx,Remove as single POR - Chrome Pedestal on CX1 Moving forward 2026? Tooling Design confirm? (NVL S8C is last product on TSP)?,Intercept Chrome Pedestal for Bare-die products run TSP Pan,DRB#11103544,"","","","","","","","","","","",2026-11-30T13:51:28Z

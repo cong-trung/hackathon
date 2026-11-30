@@ -222,7 +222,6 @@ function columnsFor(showHdmxApPan, fieldOptions = {}) {
                 },
             },
         })),
-        text('owner', 'Owner', 150),
         text('update_by', 'Update by', 150),
         text('scenario', 'Scenario', 230),
         {
@@ -293,7 +292,13 @@ export default function ActionableItemsPage() {
     const rowModel = table.getRowModel();
     const leafColumns = table.getAllLeafColumns();
     const applicabilityStart = leafColumns.findIndex((column) => column.id === applicability[0][0]);
-    const applicabilityEnd = leafColumns.findIndex((column) => column.id === 'owner');
+    const applicabilityEnd =
+        leafColumns.reduce(
+            (end, column, index) => (
+                applicability.some(([key]) => key === column.id) ? index + 1 : end
+            ),
+            applicabilityStart,
+        );
 
     async function confirmDelete() {
         if (!pendingDelete || isDeleting) return;

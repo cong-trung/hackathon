@@ -147,7 +147,7 @@ def normalize_email_list(value: str, field: str) -> str:
 
 
 def validate_action_item(payload: PYPCSActionItemRequest) -> None:
-    for field in ("actionable_item", "reference", "owner"):
+    for field in ("actionable_item", "reference"):
         if not getattr(payload, field):
             raise HTTPException(
                 status_code=422,
@@ -308,7 +308,6 @@ ACTION_ITEM_TEXT_FILTER_FIELDS = frozenset(
         "actionable_item",
         "reference",
         "description",
-        "owner",
         "update_by",
         "scenario",
     }
@@ -453,7 +452,6 @@ def get_pypcs_action_items(
         "actionable_item",
         "reference",
         "description",
-        "owner",
         "update_by",
         "scenario",
         "updated_at",

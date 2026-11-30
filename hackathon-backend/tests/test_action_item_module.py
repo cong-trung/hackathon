@@ -109,7 +109,6 @@ def _action_payload(**overrides):
     payload = {
         "actionable_item": "New action",
         "reference": "REF",
-        "owner": "Owner",
         "module": ["STHI"],
     }
     payload.update(overrides)

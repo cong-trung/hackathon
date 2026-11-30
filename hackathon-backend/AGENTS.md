@@ -43,6 +43,8 @@ No test suite or lint config exists yet.
 - `data/View2/PYPCS_ActionItems.csv` (View 2) uses `nbr` as its key; applicability fields mirror
   PYPCS_Questions `question_id`s and are `|`-joined, with `All`/`NA`/`Multiple` semantics.
   Action items support add/edit only through the `/pypcs/action-items` endpoints; delete is admin-only via `DELETE /pypcs/action-items/{nbr}`.
+  There is no `owner` column: attribution is `update_by`, which the API always overwrites with the
+  authenticated username on create/update.
 - View 2/View 3 page endpoints accept DataTable column filters as `f__<column>=<value>` query
   params (`|` joins multi-values): action items support text (contains) and list-membership columns
   plus `f__updated_at` (`preset:30d`, `YYYY-MM-DD`, `A..B`, `from:`/`to:`); the matrix supports

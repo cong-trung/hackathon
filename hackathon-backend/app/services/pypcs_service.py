@@ -40,7 +40,6 @@ ACTION_ITEM_HEADERS = [
     "xvi_tool_comment",
     "lts_ball",
     "hdmx_ap_pan",
-    "owner",
     "update_by",
     "scenario",
     "updated_at",
@@ -173,10 +172,7 @@ def build_action_item_options() -> dict[str, Any]:
 
     fields["module"] = module_group_options()
 
-    return {
-        "fields": fields,
-        "owner": ["TRB", "Module Engineer", "Other"],
-    }
+    return {"fields": fields}
 
 
 def load_operation_options(selected_modules: set[str] | None = None) -> list[str]:

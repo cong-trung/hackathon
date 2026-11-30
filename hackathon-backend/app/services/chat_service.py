@@ -13,7 +13,7 @@ App context:
 - GL-MQR solution catalogue (Solution.csv): ID, Module, Solution, Key Summary, Excursion Related.
 - PdO (ProductSolutionMatrix_<MODULE>.csv): PdID, SolutionID, Status, Note - one row per product-solution pair.
 - Quality Matrix (PYPCS): module questions, matrix submissions, final submissions with a PIN lock.
-- View 2 (PYPCS_ActionItems.csv): nbr, event_id, module, ar_follow_up, actionable_item, reference, description, package, bare_die_lid, foveros, segment, xvi_tool_type, xvi_tool_comment, lts_ball, hdmx_ap_pan, owner, update_by, scenario, updated_at.
+- View 2 (PYPCS_ActionItems.csv): nbr, event_id, module, ar_follow_up, actionable_item, reference, description, package, bare_die_lid, foveros, segment, xvi_tool_type, xvi_tool_comment, lts_ball, hdmx_ap_pan, update_by, scenario, updated_at.
 - View 3 (PYPCS_ProductActionDecisions.csv): product action matrix that merges the latest submission per product with View 2 actions.
 
 Data files and columns (under the backend data folder):
@@ -23,7 +23,7 @@ Data files and columns (under the backend data folder):
 - QualityMatrix/PYPCS_Submissions.csv: submission_id, created_at, updated_at, submitted_by, role, selected_modules, product_name, prodgroup3, operation, answer_count, status.
 - QualityMatrix/PYPCS_SubmissionCells.csv: submission_id, question_id, module_key, role, answer, updated_at, updated_by.
 - QualityMatrix/Settings/PYPCS_Modules.csv, PYPCS_Questions.csv, PYPCS_QuestionModuleMap.csv: module keys and question definitions (question_id, display_label, visible per module).
-- View2/PYPCS_ActionItems.csv: nbr, event_id, module, ar_follow_up, actionable_item, reference, description, package, bare_die_lid, foveros, segment, xvi_tool_type, xvi_tool_comment, lts_ball, hdmx_ap_pan, owner, update_by, scenario, updated_at.
+- View2/PYPCS_ActionItems.csv: nbr, event_id, module, ar_follow_up, actionable_item, reference, description, package, bare_die_lid, foveros, segment, xvi_tool_type, xvi_tool_comment, lts_ball, hdmx_ap_pan, update_by, scenario, updated_at.
 - View3/PYPCS_ProductActionDecisions.csv: product_key, module_group, action_nbr, status, decision_state, comment, updated_by, updated_at, product_name, prodgroup3, event_id, actionable_item.
 - XRB.csv: excursion_id, excursion_title, excursion_type, excursion_status, module_detected, create_date, problem_owner_name, responsible_func_area, root_cause_fix_summary, problem_desc.
 

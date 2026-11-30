@@ -258,7 +258,6 @@ def test_action_item_create_update_delete_are_recorded_and_exported_safely(env):
     payload = {
         "actionable_item": "=SUM(1,2)",
         "reference": "REF",
-        "owner": "Owner",
         "module": ["STHI"],
     }
     created = env.client.post(
@@ -567,7 +566,7 @@ def test_waiting_me_email_links_point_to_each_module(env):
 def test_matrix_decision_put_is_recorded_as_one_request(env):
     nbr = env.client.post(
         "/pypcs/action-items",
-        json={"actionable_item": "Matrix item", "reference": "REF", "owner": "Owner", "module": ["STHI"]},
+        json={"actionable_item": "Matrix item", "reference": "REF", "module": ["STHI"]},
         headers=_headers(env, "admin1"),
     ).json()["nbr"]
     _save(env, "admin1", _ti_body("draft", product="Matrix Product"))

@@ -100,7 +100,6 @@ _ACTION_FIELDS = (
     "xvi_tool_type",
     "lts_ball",
     "hdmx_ap_pan",
-    "owner",
     "update_by",
     "scenario",
     "updated_at",
@@ -319,7 +318,7 @@ def _action_items_section(tokens: list[str], module_terms: list[str]) -> str:
         text = " ".join(row.get(name, "") for name in _ACTION_FIELDS)
         key_text = " ".join(
             row.get(name, "")
-            for name in ("nbr", "actionable_item", "owner", "reference")
+            for name in ("nbr", "actionable_item", "reference")
         )
         score = _score(tokens, text) + _score(tokens, key_text)
         if score and _matches_modules(row.get("module", ""), module_terms):
@@ -336,7 +335,7 @@ def _action_items_section(tokens: list[str], module_terms: list[str]) -> str:
                 [
                     ("#", _flat(row.get("nbr"), 6)),
                     ("module", _flat(row.get("module"), 16)),
-                    ("owner", _flat(row.get("owner"), 24)),
+                    ("by", _flat(row.get("update_by"), 24)),
                     ("item", f'"{_flat(row.get("actionable_item"), 90)}"'),
                     ("ref", f'"{_flat(row.get("reference"), 40)}"'),
                     ("updated", _flat(row.get("updated_at"), 20)),

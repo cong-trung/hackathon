@@ -56,13 +56,13 @@ def data_dir(tmp_path, monkeypatch):
         "View2/PYPCS_ActionItems.csv",
         "nbr,event_id,module,ar_follow_up,actionable_item,reference,description,"
         "package,bare_die_lid,foveros,segment,xvi_tool_type,xvi_tool_comment,"
-        "lts_ball,hdmx_ap_pan,owner,update_by,scenario,updated_at\n"
+        "lts_ball,hdmx_ap_pan,update_by,scenario,updated_at\n"
         "1,11899213,HDMx,,CMMS golden file require to be updated during NPI.,"
         "Audit 11899213,CMMS Golden file need to be tracked,All,All,All,All,"
-        "Multiple,,All,All,TRB,Luan,scenario A,2026-10-01T02:05:35Z\n"
+        "Multiple,,All,All,Luan,scenario A,2026-10-01T02:05:35Z\n"
         "2,12172696,HDMx,,Optimize Deactuate Work Flow with function check V3 valve.,"
         "DRB 12172696,Deactuate workflow,All,All,All,All,,All,All,"
-        "Module Engineer,An,scenario B,2026-10-02T02:05:35Z\n",
+        "An,scenario B,2026-10-02T02:05:35Z\n",
     )
     write(
         "GL-MQR/Solution.csv",
@@ -101,11 +101,11 @@ def test_submission_lookup_returns_row_and_answers(data_dir):
     assert "Product Name" in out
 
 
-def test_action_items_by_owner(data_dir):
+def test_action_items_by_update_by(data_dir):
     out = retrieval.get_relevant_data(
-        "List all action items owned by TRB with their descriptions."
+        "List all action items updated by Luan with their descriptions."
     )
-    assert "TRB" in out
+    assert "Luan" in out
     assert "CMMS golden file" in out
 
 
