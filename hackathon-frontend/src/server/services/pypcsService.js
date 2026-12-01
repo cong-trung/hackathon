@@ -161,6 +161,14 @@ export async function submitPypcsMatrixSubmission(req, res) {
     });
 }
 
+export async function previewPypcsMatrixSubmissionMail(req, res) {
+    return proxyRequest(res, `${BACKEND_BASE_URL}/pypcs/matrix-submission/mail-preview`, {
+        method: 'POST',
+        headers: requestHeaders(req, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify(req.body),
+    });
+}
+
 export async function getPypcsActionItems(req, res) {
     const queryString = new URLSearchParams(req.query).toString();
     const suffix = queryString ? `?${queryString}` : '';

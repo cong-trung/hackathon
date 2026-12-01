@@ -98,6 +98,9 @@ def _headers(auth, username):
 
 def _save(client, headers, **payload):
     body = {"status": "draft", **payload}
+    if body.get("status") == "final":
+        # A final save must carry the reviewed mail (mandatory review gate).
+        body.setdefault("mail_reviewed", True)
     return client.post("/pypcs/matrix-submission", json=body, headers=headers)
 
 

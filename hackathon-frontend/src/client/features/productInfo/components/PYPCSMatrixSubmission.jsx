@@ -12,6 +12,14 @@ import {
 import { Button } from '@/shared/components/ui/button';
 import { Checkbox } from '@/shared/components/ui/checkbox';
 import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/shared/components/ui/dialog';
+import {
     Command,
     CommandEmpty,
     CommandGroup,
@@ -86,6 +94,14 @@ async function requestJson(path, options = {}) {
 
 function getCellKey(questionId, moduleKey) {
     return `${questionId}__${moduleKey}`;
+}
+
+// Mirror the backend's splitter for reviewed mail recipients (comma, semicolon or whitespace).
+function splitMailAddresses(value) {
+    return String(value ?? '')
+        .split(/[,;\s]+/)
+        .map((entry) => entry.trim())
+        .filter(Boolean);
 }
 
 function formSnapshot(selectedModules, role, cells) {
@@ -339,6 +355,8 @@ export default function PYPCSMatrixSubmission({
     const [loading, setLoading] = useState(false);
     const [statusMessage, setStatusMessage] = useState('');
     const [statusKind, setStatusKind] = useState('success');
+    // Pending mail review before a final submit; null when no review is open.
+    const [mailReview, setMailReview] = useState(null);
     const [moduleLoadError, setModuleLoadError] = useState(false);
     const instanceId = useId();
     const [submissionId, setSubmissionId] = useState(null);
@@ -1029,8 +1047,8 @@ export default function PYPCSMatrixSubmission({
         );
     }
 
-    async function saveMatrix(nextStatus) {
-        if (locked) return null;
+    // Validate the matrix and build the save payload; shows the errors and returns null when invalid.
+    function buildMatrixPayload(nextStatus) {
         const tpNameErrors = validateTpNameLength();
         const requiredErrors =
             nextStatus === 'final' ? validateMatrix() : {};
@@ -1075,7 +1093,7 @@ export default function PYPCSMatrixSubmission({
             return matchedCell?.answer || '';
         };
 
-        const payload = {
+        return {
             selected_modules: selectedModules,
             role: isME ? 'ME' : backendRole(role),
             product_name: isME ? '' : findAnswer('product_name'),
@@ -1088,7 +1106,11 @@ export default function PYPCSMatrixSubmission({
             ...(submissionId && versions[isME ? 'ME' : role]
                 ? { expected_version: versions[isME ? 'ME' : role] } : {}),
         };
+    }
 
+    // Post a built payload and fold the response back into the form.
+    async function postMatrixPayload(payload, { onError } = {}) {
+        const nextStatus = payload.status;
         setLoading(true);
         setStatusMessage('');
 
@@ -1124,10 +1146,19 @@ export default function PYPCSMatrixSubmission({
             } else {
                 showSaveError(error);
             }
+            if (onError) onError(error);
             return null;
         } finally {
             setLoading(false);
         }
+    }
+
+    // Save the matrix. `mail` carries the reviewed notification lists for a final submit.
+    async function saveMatrix(nextStatus, mail, options = {}) {
+        if (locked) return null;
+        const payload = buildMatrixPayload(nextStatus);
+        if (!payload) return null;
+        return postMatrixPayload(mail ? { ...payload, ...mail } : payload, options);
     }
 
     async function reloadLatest() {
@@ -1217,7 +1248,68 @@ export default function PYPCSMatrixSubmission({
     }
 
     async function handleSubmitFinal() {
-        await saveMatrix('final');
+        if (locked || loading || conflict) return;
+        const payload = buildMatrixPayload('final');
+        if (!payload) return;
+
+        setMailReview({
+            loading: true, saving: false, error: '',
+            subject: '', bodyHtml: '', bodyText: '', bcc: [], toDraft: '', ccDraft: '',
+        });
+        try {
+            const preview = await requestJson('/pypcs/matrix-submission/mail-preview', {
+                method: 'POST',
+                body: JSON.stringify({
+                    selected_modules: payload.selected_modules,
+                    cells: payload.cells,
+                    submission_id: payload.submission_id || null,
+                    product_name: payload.product_name,
+                    prodgroup3: payload.prodgroup3,
+                }),
+            });
+            setMailReview({
+                loading: false, saving: false, error: '',
+                subject: preview.subject || '',
+                bodyHtml: preview.body_html || '',
+                bodyText: preview.body_text || '',
+                bcc: preview.bcc || [],
+                toDraft: (preview.to || []).join(', '),
+                ccDraft: (preview.cc || []).join(', '),
+            });
+        } catch (error) {
+            setMailReview(null);
+            showSaveError(error);
+        }
+    }
+
+    // The mail must be reviewed before it can be sent; closing the dialog cancels the submit.
+    async function confirmMailReview() {
+        if (!mailReview || mailReview.saving) return;
+        const mailTo = splitMailAddresses(mailReview.toDraft);
+        const mailCc = splitMailAddresses(mailReview.ccDraft);
+        if (!mailTo.length) {
+            setMailReview((current) => ({ ...current, error: 'Keep at least one recipient.' }));
+            return;
+        }
+        setMailReview((current) => ({ ...current, saving: true, error: '' }));
+        const savedId = await saveMatrix(
+            'final',
+            { mail_reviewed: true, mail_to: mailTo, mail_cc: mailCc },
+            {
+                onError: (error) => {
+                    const field = error?.detail?.field;
+                    const isMailField = error?.status === 422 && (field === 'mail_to' || field === 'mail_cc');
+                    setMailReview((current) => current && {
+                        ...current,
+                        saving: false,
+                        error: isMailField
+                            ? (error.detail?.message || `Check the ${field === 'mail_to' ? 'To' : 'Cc'} addresses.`)
+                            : (current.error || 'Could not submit. See the message on the form.'),
+                    });
+                },
+            },
+        );
+        if (savedId) setMailReview(null);
     }
 
     function renderFieldInput(question, value, onChange, label, errorId, inputKey, disabled = false, inputId) {
@@ -1766,6 +1858,77 @@ export default function PYPCSMatrixSubmission({
                 </table>
                 )}
             </div>
+            {mailReview && (
+                <Dialog open onOpenChange={(open) => { if (!open && !mailReview.saving) setMailReview(null); }}>
+                    <DialogContent className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-3xl flex-col overflow-hidden">
+                        <DialogHeader>
+                            <DialogTitle>Review the notification mail</DialogTitle>
+                            <DialogDescription>
+                                This mail is sent when you submit final. Review the recipients and the
+                                message, then confirm. Closing this dialog cancels the submit and saves nothing.
+                            </DialogDescription>
+                        </DialogHeader>
+                        {mailReview.loading ? (
+                            <p className="py-6 text-sm text-muted-foreground">Preparing the mail...</p>
+                        ) : (
+                            <div className={`min-h-0 space-y-3 overflow-y-auto pr-1 ${scrollbarClassName}`}>
+                                <div>
+                                    <label htmlFor="mail-review-to" className="text-sm font-medium">To</label>
+                                    <input
+                                        id="mail-review-to"
+                                        type="text"
+                                        spellCheck={false}
+                                        autoComplete="off"
+                                        className="mt-1 w-full rounded border border-input bg-card px-2 py-1 text-sm"
+                                        value={mailReview.toDraft}
+                                        onChange={(event) => setMailReview((current) => ({ ...current, toDraft: event.target.value, error: '' }))}
+                                    />
+                                    <p className="mt-1 text-xs text-muted-foreground">Separate multiple addresses with a comma or semicolon.</p>
+                                </div>
+                                <div>
+                                    <label htmlFor="mail-review-cc" className="text-sm font-medium">Cc</label>
+                                    <input
+                                        id="mail-review-cc"
+                                        type="text"
+                                        spellCheck={false}
+                                        autoComplete="off"
+                                        className="mt-1 w-full rounded border border-input bg-card px-2 py-1 text-sm"
+                                        value={mailReview.ccDraft}
+                                        onChange={(event) => setMailReview((current) => ({ ...current, ccDraft: event.target.value, error: '' }))}
+                                    />
+                                </div>
+                                <div>
+                                    <span className="text-sm font-medium">Bcc (fixed)</span>
+                                    <p className="mt-1 select-text break-all text-sm text-muted-foreground">
+                                        {mailReview.bcc.length ? mailReview.bcc.join(', ') : 'None'}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">Admins are copied automatically and cannot be changed.</p>
+                                </div>
+                                <div>
+                                    <span className="text-sm font-medium">Subject</span>
+                                    <p className="mt-1 break-words text-sm">{mailReview.subject || '-'}</p>
+                                </div>
+                                <div>
+                                    <span className="text-sm font-medium">Message</span>
+                                    <div
+                                        className="mt-1 max-h-64 overflow-y-auto rounded border border-table-border p-3 text-sm [overflow-wrap:anywhere]"
+                                        dangerouslySetInnerHTML={{ __html: mailReview.bodyHtml || mailReview.bodyText }}
+                                    />
+                                </div>
+                                {mailReview.error && <p role="alert" className="text-sm text-destructive">{mailReview.error}</p>}
+                            </div>
+                        )}
+                        <DialogFooter className="gap-2">
+                            <Button type="button" variant="outline" disabled={mailReview.saving} onClick={() => setMailReview(null)}>
+                                Cancel
+                            </Button>
+                            <Button type="button" disabled={mailReview.loading || mailReview.saving} onClick={confirmMailReview}>
+                                {mailReview.saving ? 'Submitting...' : 'Confirm and submit final'}
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+            )}
             <AlertDialog open={Boolean(pendingApply)} onOpenChange={(open) => !open && setPendingApply(null)}>
                 <AlertDialogContent>
                     <AlertDialogHeader>

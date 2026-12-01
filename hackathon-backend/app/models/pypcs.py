@@ -29,6 +29,24 @@ class PYPCSMatrixSubmissionRequest(BaseModel):
     status: Literal["draft", "waiting_me", "final"] = "draft"
     expected_version: str | None = None
     edit_reason: str | None = None
+    # Mandatory mail review: before a final save sends the notification the submitter must
+    # approve the composed mail, optionally editing the To/Cc lists. A final save without
+    # mail_reviewed is rejected, so no mail can leave unreviewed.
+    mail_reviewed: bool = False
+    # Reviewed recipient lists. When omitted (or for drafts) the mail keeps the lists derived
+    # from the PdO owner / product group cells. Admin copies stay fixed on Bcc either way.
+    mail_to: list[str] | None = None
+    mail_cc: list[str] | None = None
+
+
+class PYPCSMatrixMailPreviewRequest(BaseModel):
+    """Compose the final-submission mail for review without saving or sending anything."""
+
+    selected_modules: list[str] = Field(default_factory=list)
+    cells: list[PYPCSMatrixCellPayload] = Field(default_factory=list)
+    submission_id: str | None = None
+    product_name: str | None = None
+    prodgroup3: str | None = None
 
 
 class PYPCSQuestionDescriptionUpdate(BaseModel):

@@ -2,7 +2,6 @@
 
 import logging
 import os
-import sys
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,10 +25,8 @@ if not _app_logger.handlers:
     _app_logger.setLevel(_log_level if isinstance(_log_level, int) else logging.INFO)
 
 _mail_logger = logging.getLogger(__name__)
-_log_only_transport = (
-    QUALITY_MATRIX_MAIL_TRANSPORT == "log"
-    or (QUALITY_MATRIX_MAIL_TRANSPORT == "smtp" and not QUALITY_MATRIX_SMTP_HOST)
-    or (QUALITY_MATRIX_MAIL_TRANSPORT == "outlook" and sys.platform != "win32")
+_log_only_transport = QUALITY_MATRIX_MAIL_TRANSPORT == "log" or (
+    QUALITY_MATRIX_MAIL_TRANSPORT == "smtp" and not QUALITY_MATRIX_SMTP_HOST
 )
 if _log_only_transport:
     _mail_logger.warning(

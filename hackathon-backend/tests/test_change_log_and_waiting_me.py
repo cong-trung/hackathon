@@ -141,6 +141,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_STARTTLS", False)
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_USERNAME", "")
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", (BCC,))
+    # The admin BCC has its own coverage; keep these tests about the fixed BCC list.
+    monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_ADMIN_BCC", ())
+    monkeypatch.setattr(notification_service, "read_generic_csv", lambda *_args, **_kwargs: [])
     pypcs_service._canonical_module_keys.cache_clear()
 
     client = TestClient(app)
@@ -174,6 +177,8 @@ def _ti_body(status, *, product=PRODUCT, nsb="N", submission_id=None, omit=()):
         "product_name": product,
         "prodgroup3": PRODGROUP3,
         "cells": [cell for cell in cells if cell["question_id"] not in omit],
+        # A final save must carry the reviewed mail (mandatory review gate).
+        "mail_reviewed": status == "final",
     }
     if submission_id:
         body["submission_id"] = submission_id

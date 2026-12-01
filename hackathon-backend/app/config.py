@@ -3,7 +3,6 @@
 import logging
 import os
 import secrets
-import sys
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
@@ -79,6 +78,15 @@ QUALITY_MATRIX_MAIL_CC = tuple(
     ).split(",")
     if address.strip()
 )
+# Always BCC'd on submission mail, on top of the email of every active admin account. BCC keeps
+# the admin copies hidden, so the submitter can never edit or drop them.
+QUALITY_MATRIX_MAIL_ADMIN_BCC = tuple(
+    address.strip()
+    for address in os.getenv(
+        "QUALITY_MATRIX_MAIL_ADMIN_BCC", "cong.trung.nguyen@intel.com"
+    ).split(",")
+    if address.strip()
+)
 QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS = frozenset(
     domain.strip().lower().lstrip("@")
     for domain in os.getenv("QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS", "intel.com").split(",")
@@ -104,9 +112,16 @@ QUALITY_MATRIX_SMTP_STARTTLS = os.getenv("QUALITY_MATRIX_SMTP_STARTTLS", "false"
 QUALITY_MATRIX_SMTP_USERNAME = os.getenv("QUALITY_MATRIX_SMTP_USERNAME", "").strip()
 QUALITY_MATRIX_SMTP_PASSWORD = os.getenv("QUALITY_MATRIX_SMTP_PASSWORD", "")
 
-_MAIL_TRANSPORTS = frozenset({"outlook", "smtp", "log"})
+# SMTP only: notifications must never leave through a personal Outlook mailbox, not even on a
+# local/dev box. With no relay configured the message is logged instead of sent.
+_MAIL_TRANSPORTS = frozenset({"smtp", "log"})
 _mail_transport_env = os.getenv("QUALITY_MATRIX_MAIL_TRANSPORT", "").strip().lower()
-if _mail_transport_env and _mail_transport_env not in _MAIL_TRANSPORTS:
+if _mail_transport_env == "outlook":
+    logging.getLogger(__name__).warning(
+        "QUALITY_MATRIX_MAIL_TRANSPORT=outlook is no longer supported; using SMTP."
+    )
+    _mail_transport_env = ""
+elif _mail_transport_env and _mail_transport_env not in _MAIL_TRANSPORTS:
     logging.getLogger(__name__).warning(
         "Unknown QUALITY_MATRIX_MAIL_TRANSPORT=%r; using the default transport.",
         _mail_transport_env,
@@ -118,8 +133,6 @@ elif _mail_transport_env:
     QUALITY_MATRIX_MAIL_TRANSPORT = _mail_transport_env
 elif QUALITY_MATRIX_SMTP_HOST:
     QUALITY_MATRIX_MAIL_TRANSPORT = "smtp"
-elif sys.platform == "win32":
-    QUALITY_MATRIX_MAIL_TRANSPORT = "outlook"
 else:
     QUALITY_MATRIX_MAIL_TRANSPORT = "log"
 if QUALITY_MATRIX_MAIL_TRANSPORT == "smtp" and not QUALITY_MATRIX_SMTP_HOST:

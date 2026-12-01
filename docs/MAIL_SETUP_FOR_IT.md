@@ -36,7 +36,7 @@ The app uses the submitter's email as From when it is known, with the submitter 
 | Variable | Example | Default in code | Notes |
 |----------|---------|-----------------|-------|
 | `QUALITY_MATRIX_MAIL_ENABLED` | `true` | `true` | `false` forces log-only mode. |
-| `QUALITY_MATRIX_MAIL_TRANSPORT` | `smtp` | unset (resolved, see notes) | `smtp`, `outlook`, or `log`. If unset: `smtp` when `QUALITY_MATRIX_SMTP_HOST` is set, otherwise `outlook` on Windows, otherwise `log`. An explicit value wins. `outlook` needs desktop Outlook on Windows and does not work in Docker (it falls back to log). |
+| `QUALITY_MATRIX_MAIL_TRANSPORT` | `smtp` | unset (resolved, see notes) | `smtp` or `log` only. If unset: `smtp` when `QUALITY_MATRIX_SMTP_HOST` is set, otherwise `log`. An explicit value wins. `outlook` is no longer supported: notifications never go through a personal Outlook mailbox, on any host. |
 | `QUALITY_MATRIX_SMTP_HOST` | `SMTP.intel.com` | empty in code; `SMTP.intel.com` in Compose | Relay host. Empty with `smtp` transport means log only. |
 | `QUALITY_MATRIX_SMTP_PORT` | `25` | `25` | `25` or `587`. Invalid values fall back to `25`. |
 | `QUALITY_MATRIX_SMTP_STARTTLS` | `false` | `false` | Set `true` for 587 or when the relay requires TLS. The relay must offer STARTTLS. |
@@ -44,6 +44,7 @@ The app uses the submitter's email as From when it is known, with the submitter 
 | `QUALITY_MATRIX_SMTP_PASSWORD` | `<secret>` | empty | Secret. Never commit or paste in chat or tickets. |
 | `QUALITY_MATRIX_MAIL_FROM` | `ba-chu-YP@intel.com` | `ba-chu-YP@intel.com` | Sender used when the submitter's email is unknown, and the retry sender. Also the From of the test command. |
 | `QUALITY_MATRIX_MAIL_BCC` | `anh.minh.phan@intel.com` | `anh.minh.phan@intel.com` | Comma-separated addresses always BCC'd on every final-submission email. Addresses outside `QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS` are dropped with a warning; an address already in To is not duplicated. |
+| `QUALITY_MATRIX_MAIL_ADMIN_BCC` | `cong.trung.nguyen@intel.com` | `cong.trung.nguyen@intel.com` | Comma-separated addresses always BCC'd on submission mail (final, edit-final and TI/waiting-ME), together with the email of every active admin in `Auth/Users.csv`. BCC keeps them hidden, so a submitter can never edit or remove them. |
 | `QUALITY_MATRIX_PUBLIC_URL` | `http://quality-matrix-vnat.intel.com` | `http://localhost:5173` in code; Compose defaults to `http://quality-matrix-vnat.intel.com` | Base URL for review links in emails. |
 | `QUALITY_MATRIX_LOG_LEVEL` | `INFO` | `INFO` | Log level for the app logger. |
 
@@ -59,6 +60,7 @@ QUALITY_MATRIX_SMTP_USERNAME=
 QUALITY_MATRIX_SMTP_PASSWORD=
 QUALITY_MATRIX_MAIL_FROM=ba-chu-YP@intel.com
 QUALITY_MATRIX_MAIL_BCC=anh.minh.phan@intel.com
+QUALITY_MATRIX_MAIL_ADMIN_BCC=cong.trung.nguyen@intel.com
 QUALITY_MATRIX_PUBLIC_URL=http://quality-matrix-vnat.intel.com
 QUALITY_MATRIX_LOG_LEVEL=INFO
 ```

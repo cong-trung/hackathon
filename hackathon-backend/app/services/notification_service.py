@@ -1,17 +1,23 @@
 """Email notifications for PYPCS matrix submissions and account requests.
 
-A final submission sends one group email addressed to every PdO owner and product-group
-address, with QUALITY_MATRIX_MAIL_BCC always BCC'd. A waiting-for-ME submission sends each
-PdO owner their own per-module email. An account request alerts every active admin.
+Mail always leaves through the SMTP relay, never through a personal Outlook mailbox; with no
+relay configured the message is logged instead of sent. A final submission sends one group
+email addressed to every PdO owner and product-group address, Cc'ing the ICMPCS working group
+and BCC'ing QUALITY_MATRIX_MAIL_BCC plus every active admin (and QUALITY_MATRIX_MAIL_ADMIN_BCC)
+so the admin copies stay hidden and cannot be edited away. A waiting-for-ME submission sends
+each PdO owner their own per-module email with the same admin BCC. An account request alerts
+every active admin.
 """
 
 import argparse
+import datetime
 import html
 import logging
 import re
 import smtplib
 import ssl
 import sys
+import time
 from collections.abc import Iterable, Mapping
 from email.message import EmailMessage
 from urllib.parse import quote
@@ -21,6 +27,7 @@ from fastapi import HTTPException
 from app.auth import ROLE_ADMIN, normalize_role, validate_email
 from app.config import (
     is_allowed_email_domain,
+    QUALITY_MATRIX_MAIL_ADMIN_BCC,
     QUALITY_MATRIX_MAIL_BCC,
     QUALITY_MATRIX_MAIL_CC,
     QUALITY_MATRIX_MAIL_FROM,
@@ -33,6 +40,7 @@ from app.config import (
     QUALITY_MATRIX_SMTP_USERNAME,
 )
 from app.io.csv_excel import value_to_str
+from app.io.generic_csv import append_rows_to_csv, read_generic_csv
 from app.services.pypcs_service import canonical_module_key
 from app.services.product_action_matrix_service import _group_for_module, _module_catalog
 
@@ -40,7 +48,19 @@ logger = logging.getLogger(__name__)
 
 PDO_OWNER_QUESTION_ID = "pdo_owner"
 PRODUCT_GROUP_EMAIL_QUESTION_ID = "product_group_email"
-SMTP_TIMEOUT_SECONDS = 10
+SMTP_TIMEOUT_SECONDS = 20
+# The SMTP host is a load-balanced VIP (smtp.iglb.intel.com) whose members are not always
+# reachable, so a single attempt can time out. Retry a few times before giving up.
+SMTP_SEND_ATTEMPTS = 3
+SMTP_RETRY_DELAY_SECONDS = 3
+
+# Every submission mail attempt is recorded here so a trigger can be checked from the data.
+MAIL_LOG_FILE = "Auth/MailLog.csv"
+MAIL_LOG_HEADERS = [
+    "logged_at", "event", "submission_id", "subject", "to", "cc", "bcc",
+    "transport", "status", "error",
+]
+MAIL_LOG_MAX_ERROR = 300
 
 
 def _valid_address(value: str) -> str | None:
@@ -154,6 +174,24 @@ def collect_cc_addresses(exclude: Iterable[str] = ()) -> list[str]:
     return _configured_addresses(QUALITY_MATRIX_MAIL_CC, exclude, "Cc")
 
 
+def collect_admin_bcc_addresses(exclude: Iterable[str] = ()) -> list[str]:
+    """Active admin emails plus QUALITY_MATRIX_MAIL_ADMIN_BCC, minus any existing recipient.
+
+    Admins are read from ``Auth/Users.csv`` at send time because the list changes as accounts
+    are approved or disabled; a missing or unreadable file only drops the admin addresses.
+    """
+    try:
+        admin_emails = collect_admin_addresses(read_generic_csv("Auth/Users.csv"))
+    except Exception:
+        logger.exception(
+            "Could not read admin emails for the submission BCC; using configured addresses only."
+        )
+        admin_emails = []
+    return _configured_addresses(
+        [*admin_emails, *QUALITY_MATRIX_MAIL_ADMIN_BCC], exclude, "BCC"
+    )
+
+
 def build_final_submission_message(
     *,
     recipients: dict[str, tuple[str, list[str]]],
@@ -163,9 +201,18 @@ def build_final_submission_message(
     submitter_display_name: str,
     submitter_email: str,
     is_revision: bool = False,
+    reviewed_to: list[str] | None = None,
+    reviewed_cc: list[str] | None = None,
 ) -> EmailMessage | None:
-    """One group message addressed to every recipient, with the configured Cc/BCCs. None when no recipients."""
-    to_addresses = [display for display, _module_groups in recipients.values()]
+    """One group message addressed to every recipient, with the configured Cc/BCCs. None when no recipients.
+
+    ``reviewed_to``/``reviewed_cc`` carry the lists approved in the mandatory mail review; they
+    replace the derived PdO owner / group list and the configured Cc. Admin copies always ride Bcc.
+    """
+    if reviewed_to is not None:
+        to_addresses = [address.strip() for address in reviewed_to if address.strip()]
+    else:
+        to_addresses = [display for display, _module_groups in recipients.values()]
     if not to_addresses:
         return None
     sender, submitter_email = _resolve_sender(submitter_email)
@@ -213,10 +260,18 @@ def build_final_submission_message(
     message["Subject"] = subject
     message["From"] = sender
     message["To"] = ", ".join(to_addresses)
-    cc_addresses = collect_cc_addresses(exclude=to_addresses)
+    if reviewed_cc is not None:
+        cc_addresses = _configured_addresses(
+            [address.strip() for address in reviewed_cc if address.strip()], to_addresses, "Cc"
+        )
+    else:
+        cc_addresses = collect_cc_addresses(exclude=to_addresses)
     if cc_addresses:
         message["Cc"] = ", ".join(cc_addresses)
     bcc_addresses = collect_bcc_addresses(exclude=[*to_addresses, *cc_addresses])
+    bcc_addresses += collect_admin_bcc_addresses(
+        exclude=[*to_addresses, *cc_addresses, *bcc_addresses]
+    )
     if bcc_addresses:
         message["Bcc"] = ", ".join(bcc_addresses)
     if submitter_email:
@@ -257,55 +312,67 @@ def _log_mail(message: EmailMessage) -> str:
     return "log"
 
 
-def _deliver_outlook(message: EmailMessage) -> str:
-    try:
-        import pythoncom
-        from win32com import client as win32_client
-    except ImportError:
-        logger.error(
-            "Outlook mail transport needs pywin32 and desktop Outlook; install pywin32 or set "
-            "QUALITY_MATRIX_MAIL_TRANSPORT=log. Logging this mail instead of sending it."
-        )
-        return _log_mail(message)
-    # BackgroundTasks run in a worker thread, which needs COM initialized per thread.
-    pythoncom.CoInitialize()
-    try:
-        outlook = win32_client.Dispatch("Outlook.Application")
-        mail = outlook.CreateItem(0)
-        mail.To = "; ".join(_header_addresses(message, "To"))
-        cc_addresses = _header_addresses(message, "Cc")
-        if cc_addresses:
-            mail.CC = "; ".join(cc_addresses)
-        bcc_addresses = _header_addresses(message, "Bcc")
-        if bcc_addresses:
-            mail.BCC = "; ".join(bcc_addresses)
-        mail.Subject = message["Subject"]
-        mail.HTMLBody = message.get_body(preferencelist=("html",)).get_content()
-        reply_to = message["Reply-To"]
-        if reply_to:
-            mail.ReplyRecipients.Add(reply_to)
-        mail.Send()
-    finally:
-        pythoncom.CoUninitialize()
-    return "outlook"
-
-
 def _deliver_smtp(message: EmailMessage) -> str:
-    with smtplib.SMTP(
-        QUALITY_MATRIX_SMTP_HOST, QUALITY_MATRIX_SMTP_PORT, timeout=SMTP_TIMEOUT_SECONDS
-    ) as smtp:
-        if QUALITY_MATRIX_SMTP_STARTTLS:
-            smtp.starttls(context=ssl.create_default_context())
-        if QUALITY_MATRIX_SMTP_USERNAME:
-            smtp.login(QUALITY_MATRIX_SMTP_USERNAME, QUALITY_MATRIX_SMTP_PASSWORD)
-        smtp.send_message(message, to_addrs=_message_recipients(message))
-    return "smtp"
+    """Hand one message to the relay, retrying a few times because the VIP members come and go."""
+    last_error: Exception | None = None
+    for attempt in range(1, SMTP_SEND_ATTEMPTS + 1):
+        try:
+            with smtplib.SMTP(
+                QUALITY_MATRIX_SMTP_HOST, QUALITY_MATRIX_SMTP_PORT, timeout=SMTP_TIMEOUT_SECONDS
+            ) as smtp:
+                if QUALITY_MATRIX_SMTP_STARTTLS:
+                    smtp.starttls(context=ssl.create_default_context())
+                if QUALITY_MATRIX_SMTP_USERNAME:
+                    smtp.login(QUALITY_MATRIX_SMTP_USERNAME, QUALITY_MATRIX_SMTP_PASSWORD)
+                smtp.send_message(message, to_addrs=_message_recipients(message))
+            return "smtp"
+        except (smtplib.SMTPException, OSError) as exc:
+            last_error = exc
+            logger.warning(
+                "SMTP delivery attempt %d/%d to %s:%s failed: %s: %s",
+                attempt,
+                SMTP_SEND_ATTEMPTS,
+                QUALITY_MATRIX_SMTP_HOST,
+                QUALITY_MATRIX_SMTP_PORT,
+                type(exc).__name__,
+                exc,
+            )
+            if attempt < SMTP_SEND_ATTEMPTS and SMTP_RETRY_DELAY_SECONDS:
+                time.sleep(SMTP_RETRY_DELAY_SECONDS)
+    assert last_error is not None
+    raise last_error
+
+
+def _log_mail_event(
+    *,
+    event: str,
+    submission_id: str = "",
+    message: EmailMessage | None = None,
+    transport: str = "",
+    status: str,
+    error: str = "",
+) -> None:
+    """Append one row to Auth/MailLog.csv so a mail attempt is visible in the data. Never raises."""
+    try:
+        row = {
+            "logged_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+            "event": event,
+            "submission_id": submission_id,
+            "subject": value_to_str(message["Subject"]) if message is not None else "",
+            "to": ", ".join(_header_addresses(message, "To")) if message is not None else "",
+            "cc": ", ".join(_header_addresses(message, "Cc")) if message is not None else "",
+            "bcc": ", ".join(_header_addresses(message, "Bcc")) if message is not None else "",
+            "transport": transport,
+            "status": status,
+            "error": (error or "")[:MAIL_LOG_MAX_ERROR],
+        }
+        append_rows_to_csv(MAIL_LOG_FILE, [row], MAIL_LOG_HEADERS)
+    except Exception:
+        logger.exception("Could not append the mail attempt to %s.", MAIL_LOG_FILE)
 
 
 def _deliver(message: EmailMessage) -> str:
-    """Send one message via the configured transport and return the transport used."""
-    if QUALITY_MATRIX_MAIL_TRANSPORT == "outlook":
-        return _deliver_outlook(message)
+    """Send one message via the SMTP relay (or log it) and return the transport used."""
     if QUALITY_MATRIX_MAIL_TRANSPORT == "smtp" and QUALITY_MATRIX_SMTP_HOST:
         return _deliver_smtp(message)
     return _log_mail(message)
@@ -322,6 +389,8 @@ def notify_final_submission(
     submitter_display_name: str,
     submitter_email: str,
     is_revision: bool = False,
+    reviewed_to: list[str] | None = None,
+    reviewed_cc: list[str] | None = None,
 ) -> None:
     """Background-task entry point; logs and swallows every failure."""
     try:
@@ -334,14 +403,26 @@ def notify_final_submission(
             submitter_display_name=submitter_display_name,
             submitter_email=submitter_email,
             is_revision=is_revision,
+            reviewed_to=reviewed_to,
+            reviewed_cc=reviewed_cc,
         )
     except Exception:
         logger.exception("Could not build final-submission notifications for %s.", submission_id)
+        _log_mail_event(
+            event="final", submission_id=submission_id,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="failed",
+            error="could not build the mail",
+        )
         return
     if message is None:
         logger.warning(
             "Final-submission notification for %s: no valid PdO owner or product group emails.",
             submission_id,
+        )
+        _log_mail_event(
+            event="final", submission_id=submission_id,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="skipped",
+            error="no valid PdO owner or product group emails",
         )
         return
     logger.info(
@@ -352,8 +433,13 @@ def notify_final_submission(
     )
     try:
         transport = _deliver(message)
-    except Exception:
+    except Exception as exc:
         logger.exception("Failed to send final-submission notification for %s.", submission_id)
+        _log_mail_event(
+            event="final", submission_id=submission_id, message=message,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="failed",
+            error=f"{type(exc).__name__}: {exc}",
+        )
         return
     if transport != "log":
         logger.info(
@@ -362,6 +448,58 @@ def notify_final_submission(
             message["To"],
             transport,
         )
+    _log_mail_event(
+        event="final", submission_id=submission_id, message=message, transport=transport,
+        status="sent" if transport != "log" else "logged",
+    )
+
+
+def build_final_submission_preview(
+    *,
+    cells: list[dict[str, str]],
+    selected_modules: list[str],
+    product_name: str,
+    prodgroup3: str,
+    submitter_username: str,
+    submitter_display_name: str,
+    submitter_email: str,
+    is_revision: bool = False,
+) -> dict[str, object]:
+    """Compose the final-submission mail for review: same subject/body/recipients as the send.
+
+    Returns the derived To/Cc (editable in the review), the fixed Bcc copies, and the rendered
+    subject and bodies. Nothing is written or sent. ``has_recipients`` is False when the cells
+    hold no usable PdO owner or product group address.
+    """
+    recipients = collect_notification_recipients(cells, selected_modules)
+    message = build_final_submission_message(
+        recipients=recipients,
+        product_name=product_name,
+        prodgroup3=prodgroup3,
+        submitter_username=submitter_username,
+        submitter_display_name=submitter_display_name,
+        submitter_email=submitter_email,
+        is_revision=is_revision,
+    )
+    if message is None:
+        return {
+            "to": [],
+            "cc": [],
+            "bcc": [],
+            "subject": "",
+            "body_text": "",
+            "body_html": "",
+            "has_recipients": False,
+        }
+    return {
+        "to": _header_addresses(message, "To"),
+        "cc": _header_addresses(message, "Cc"),
+        "bcc": _header_addresses(message, "Bcc"),
+        "subject": value_to_str(message["Subject"]),
+        "body_text": message.get_body(preferencelist=("plain",)).get_content(),
+        "body_html": message.get_body(preferencelist=("html",)).get_content(),
+        "has_recipients": True,
+    }
 
 
 def collect_pdo_owner_modules(
@@ -403,6 +541,7 @@ def build_waiting_me_messages(
 ) -> list[tuple[str, EmailMessage]]:
     sender, reply_to = _resolve_sender(submitter_email)
     submitter = submitter_username.strip() or "A user"
+    admin_bcc = collect_admin_bcc_addresses()
     subject = " ".join(
         f"[Quality Matrix] {submitter} needs ME input for {product_name} ({prodgroup3})".split()
     )
@@ -452,6 +591,11 @@ def build_waiting_me_messages(
         message["Subject"] = subject
         message["From"] = sender
         message["To"] = email_address
+        bcc_addresses = [
+            address for address in admin_bcc if address.casefold() != email_address.casefold()
+        ]
+        if bcc_addresses:
+            message["Bcc"] = ", ".join(bcc_addresses)
         if reply_to:
             message["Reply-To"] = reply_to
         message.set_content(text_body)
@@ -477,6 +621,11 @@ def notify_waiting_me_submission(
                 "Waiting-for-ME notification for %s: no valid PdO owner emails; nobody was notified.",
                 submission_id,
             )
+            _log_mail_event(
+                event="waiting_me", submission_id=submission_id,
+                transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="skipped",
+                error="no valid PdO owner emails",
+            )
             return
         messages = build_waiting_me_messages(
             recipients=recipients,
@@ -488,6 +637,11 @@ def notify_waiting_me_submission(
         )
     except Exception:
         logger.exception("Could not build waiting-for-ME notifications for %s.", submission_id)
+        _log_mail_event(
+            event="waiting_me", submission_id=submission_id,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="failed",
+            error="could not build the mail",
+        )
         return
     logger.info(
         "Waiting-for-ME notification for %s: %d recipient(s) via %s",
@@ -498,11 +652,20 @@ def notify_waiting_me_submission(
     for recipient, message in messages:
         try:
             transport = _deliver(message)
-        except Exception:
+        except Exception as exc:
             logger.exception("Failed to send waiting-for-ME notification for %s.", submission_id)
+            _log_mail_event(
+                event="waiting_me", submission_id=submission_id, message=message,
+                transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="failed",
+                error=f"{type(exc).__name__}: {exc}",
+            )
             continue
         if transport != "log":
             logger.info("Sent waiting-for-ME notification for %s to %s via %s.", submission_id, recipient, transport)
+        _log_mail_event(
+            event="waiting_me", submission_id=submission_id, message=message, transport=transport,
+            status="sent" if transport != "log" else "logged",
+        )
 
 
 

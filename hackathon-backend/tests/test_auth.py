@@ -301,6 +301,7 @@ def test_final_submission_changes_require_admin():
         edit_payload = {
             "submission_id": "final-1",
             "status": "final",
+            "mail_reviewed": True,
             "selected_modules": ["STHI"],
             "submitted_by": "forged-user",
             "cells": [

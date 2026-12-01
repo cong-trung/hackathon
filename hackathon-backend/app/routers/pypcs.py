@@ -43,6 +43,7 @@ from app.io.generic_csv import (
 )
 from app.io.table_filters import parse_column_filters, split_filter_terms
 from app.models.pypcs import (
+    PYPCSMatrixMailPreviewRequest,
     PYPCSMatrixSubmissionRequest,
     PYPCSActionItemRequest,
     PYPCSQuestionDescriptionUpdate,
@@ -78,6 +79,7 @@ from app.services.change_log import (
     record_changes,
 )
 from app.services.notification_service import (
+    build_final_submission_preview,
     notify_final_submission,
     notify_waiting_me_submission,
 )
@@ -144,6 +146,44 @@ def normalize_email_list(value: str, field: str) -> str:
                 },
             )
     return ", ".join(addresses)
+
+
+MAX_MAIL_REVIEW_ADDRESSES = 50
+
+
+def validate_mail_recipients(values: list[str], field: str) -> list[str]:
+    """Validated, allowed, de-duplicated addresses from a reviewed mail To/Cc list."""
+    addresses: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        value = value_to_str(raw).strip()
+        if not value:
+            continue
+        try:
+            email = validate_email(value)
+        except HTTPException:
+            raise HTTPException(
+                status_code=422,
+                detail={"field": field, "message": f"Invalid email: {html.escape(value[:100])}"},
+            ) from None
+        if not is_allowed_email_domain(email):
+            raise HTTPException(
+                status_code=422,
+                detail={"field": field, "message": f"Email domain not allowed: {email}"},
+            )
+        if email.casefold() in seen:
+            continue
+        seen.add(email.casefold())
+        addresses.append(email)
+        if len(addresses) > MAX_MAIL_REVIEW_ADDRESSES:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "field": field,
+                    "message": f"Too many email addresses (max {MAX_MAIL_REVIEW_ADDRESSES}).",
+                },
+            )
+    return addresses
 
 
 def validate_action_item(payload: PYPCSActionItemRequest) -> None:
@@ -705,6 +745,8 @@ def _persist_matrix_submission(
     submitter_email: str,
     submitter_display_name: str,
     background_tasks: BackgroundTasks,
+    reviewed_to: list[str] | None = None,
+    reviewed_cc: list[str] | None = None,
 ) -> dict:
     with locked_files(
         PYPCS_SUBMISSIONS_FILE,
@@ -1034,6 +1076,8 @@ def _persist_matrix_submission(
                 # Any ticket that follows another one is a re-submission, whether the
                 # revision was saved final straight away or finalized later.
                 is_revision=bool(previous_id),
+                reviewed_to=reviewed_to,
+                reviewed_cc=reviewed_cc,
             )
         became_waiting_me = req.status == "waiting_me" and (
             not existing_submission
@@ -1764,6 +1808,73 @@ def duplicate_pypcs_submission(
     }
 
 
+@router.post("/pypcs/matrix-submission/mail-preview")
+def preview_pypcs_matrix_submission_mail(
+    req: PYPCSMatrixMailPreviewRequest,
+    user: dict = Depends(require_product_info_editor),
+):
+    """Compose the final-submission mail so the submitter can review and edit it before submitting.
+
+    Returns the derived To/Cc (editable in the review), the fixed admin Bcc copies, and the
+    rendered subject and bodies. Nothing is saved or sent.
+    """
+    if not req.selected_modules:
+        raise HTTPException(status_code=400, detail="selected_modules is required.")
+    if not req.cells:
+        raise HTTPException(status_code=400, detail="cells is required.")
+
+    selected_modules_ordered = []
+    selected_modules_seen: set[str] = set()
+    for module in req.selected_modules:
+        module_key = canonical_module_key(module)
+        module_folded = module_key.casefold()
+        if module_folded and module_folded not in selected_modules_seen:
+            selected_modules_seen.add(module_folded)
+            selected_modules_ordered.append(module_key)
+
+    cells = [
+        {
+            "question_id": value_to_str(cell.question_id),
+            "module_key": canonical_module_key(cell.module_key),
+            "answer": value_to_str(cell.answer),
+        }
+        for cell in req.cells
+    ]
+
+    stored = next(
+        (
+            row
+            for row in read_optional_csv(PYPCS_SUBMISSIONS_FILE)
+            if req.submission_id
+            and value_to_str(row.get("submission_id", ""))
+            == value_to_str(req.submission_id)
+        ),
+        None,
+    )
+    # Mirror the send path: a mail is an "update" when it follows an earlier ticket or the
+    # ticket being saved is already final (which turns the save into a linked revision).
+    is_revision = bool(stored) and (
+        normalize_status(stored.get("status", "")) == "final"
+        or bool(value_to_str(stored.get("previous_id", "")))
+    )
+
+    def cell_answer(question_id: str) -> str:
+        return next(
+            (cell["answer"] for cell in cells if cell["question_id"] == question_id), ""
+        )
+
+    return build_final_submission_preview(
+        cells=cells,
+        selected_modules=selected_modules_ordered,
+        product_name=value_to_str(req.product_name) or cell_answer("product_name"),
+        prodgroup3=value_to_str(req.prodgroup3) or cell_answer("prodgroup3"),
+        submitter_username=value_to_str(user.get("username", "")),
+        submitter_display_name=value_to_str(user.get("display_name", "")),
+        submitter_email=user_email(user),
+        is_revision=is_revision,
+    )
+
+
 @router.post("/pypcs/matrix-submission")
 def create_pypcs_matrix_submission(
     req: PYPCSMatrixSubmissionRequest,
@@ -2029,6 +2140,31 @@ def create_pypcs_matrix_submission(
             },
         )
 
+    # A final save sends the notification mail, so it must carry the reviewed content: the
+    # submitter has to approve the composed mail (and may edit To/Cc) before it can be sent.
+    # Checked last so cell errors still surface first, and before the write so nothing is saved.
+    if req.status == "final" and not req.mail_reviewed:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "mail_review_required",
+                "field": "mail_reviewed",
+                "message": "Review the notification mail and confirm it before submitting final.",
+            },
+        )
+
+    reviewed_to = (
+        validate_mail_recipients(req.mail_to, "mail_to") if req.mail_to is not None else None
+    )
+    reviewed_cc = (
+        validate_mail_recipients(req.mail_cc, "mail_cc") if req.mail_cc is not None else None
+    )
+    if reviewed_to is not None and not reviewed_to:
+        raise HTTPException(
+            status_code=422,
+            detail={"field": "mail_to", "message": "Keep at least one recipient."},
+        )
+
     return _persist_matrix_submission(
         req,
         submitted_cells,
@@ -2039,4 +2175,6 @@ def create_pypcs_matrix_submission(
         user.get("email", ""),
         user.get("display_name", ""),
         background_tasks,
+        reviewed_to,
+        reviewed_cc,
     )
