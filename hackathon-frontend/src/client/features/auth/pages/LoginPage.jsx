@@ -14,7 +14,7 @@ import {
 } from '@/shared/components/ui/form';
 import { Input } from '@/shared/components/ui/input';
 import { authErrorMessage, useAuth } from '@/shared/hooks/useAuth';
-import AuthStarfield from '../components/AuthStarfield';
+import AuthSnowfall from '../components/AuthSnowfall';
 
 const loginSchema = z.object({
     username: z.string().trim().toLowerCase().min(3).max(32).regex(/^[a-z0-9._-]+$/),
@@ -160,7 +160,7 @@ export default function LoginPage() {
 
     return (
         <main className="auth-page relative flex min-h-dvh flex-col items-center justify-center overflow-x-hidden px-4 py-6 text-[#c4c3ca]">
-            <AuthStarfield />
+            <AuthSnowfall />
             <div className="relative z-10 flex w-full max-w-[440px] flex-col">
                 <Link to={routesConfig.homepage} className={`${linkButtonClassName} mb-5 inline-flex items-center gap-2 self-start`}>
                     <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to app

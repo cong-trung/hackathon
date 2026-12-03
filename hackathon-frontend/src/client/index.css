@@ -261,49 +261,55 @@
     background: rgba(244, 243, 245, 0.5);
 }
 
-/* Backdrop glints: one dot per painted dot in auth-space-bg.png. The layer mirrors the
-   page background's cover/centre maths (both size off the viewport), so the glints stay
-   locked to the artwork instead of drifting as the window changes shape. */
-.auth-starfield {
+/* Christmas snowfall on the auth backdrop (December edition of the old starfield).
+   Each flake is a nested pair: the outer span sways sideways and the inner one falls
+   and spins, so the two transforms never overwrite each other. The fall travels
+   +/-110vh around the flake's own resting spot, which also means a flake simply stays
+   put (a scattered sprinkle) when animations are disabled. */
+.auth-snowfall {
     position: fixed;
     inset: 0;
     z-index: 0;
     overflow: hidden;
     pointer-events: none;
 }
-.auth-starfield__layer {
+.auth-snowfall__drift {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    width: max(100vw, calc(100vh * 16 / 9));
-    height: max(100vh, calc(100vw * 9 / 16));
-    transform: translate(-50%, -50%);
+    animation: auth-snowfall-sway var(--sway-duration, 6s) ease-in-out infinite alternate;
+    will-change: transform;
 }
-.auth-starfield__dot {
-    position: absolute;
-    aspect-ratio: 1;
-    border-radius: 9999px;
-    background: radial-gradient(
-        circle,
-        rgba(255, 255, 255, 0.98) 0%,
-        rgba(255, 255, 255, 0.5) 52%,
-        rgba(255, 255, 255, 0) 100%
-    );
-    /* The stored coordinates are dot centres, so pull the box back by half its size;
-       the twinkle repeats the translate so it scales about the same centre. */
-    transform: translate(-50%, -50%);
-    animation: auth-starfield-twinkle 3s ease-in-out infinite;
-    will-change: opacity, transform;
+.auth-snowfall__flake {
+    display: block;
+    color: rgba(255, 255, 255, 0.94);
+    animation: auth-snowfall-fall var(--fall-duration, 14s) linear infinite;
+    will-change: transform;
 }
-@keyframes auth-starfield-twinkle {
-    0%,
-    100% {
-        opacity: calc(var(--star-brightness, 0.8) * 0.35);
-        transform: translate(-50%, -50%) scale(0.75);
+.auth-snowfall__flake > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.65));
+}
+.auth-snowfall__flake--glow {
+    color: #ffeba7;
+}
+.auth-snowfall__flake--glow > svg {
+    filter: drop-shadow(0 0 6px rgba(255, 235, 167, 0.8));
+}
+@keyframes auth-snowfall-sway {
+    from {
+        transform: translate3d(calc(var(--sway, 10px) * -1), 0, 0);
     }
-    50% {
-        opacity: calc(var(--star-brightness, 0.8) * 1.6);
-        transform: translate(-50%, -50%) scale(1.35);
+    to {
+        transform: translate3d(var(--sway, 10px), 0, 0);
+    }
+}
+@keyframes auth-snowfall-fall {
+    from {
+        transform: translate3d(0, -110vh, 0) rotate(0deg);
+    }
+    to {
+        transform: translate3d(0, 110vh, 0) rotate(var(--spin, 220deg));
     }
 }
 
@@ -363,7 +369,8 @@
     }
     .auth-star-dot,
     .auth-star-dot::after,
-    .auth-starfield__dot {
+    .auth-snowfall__drift,
+    .auth-snowfall__flake {
         animation: none;
     }
 }
