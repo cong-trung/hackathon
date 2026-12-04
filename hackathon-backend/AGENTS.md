@@ -16,7 +16,20 @@ source .venv/bin/activate
 uvicorn main:app --reload
 ```
 
-No test suite or lint config exists yet.
+## Quality gate
+
+Run from `hackathon-backend` before reporting a change done or committing:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -p no:warnings 2>&1 | Select-Object -Last 20
+```
+
+- Tests live in `tests/` and copy `data/` into a temp dir; they never write the real data files.
+- Known baseline (2026-12-04): 14 tests in `tests/test_option_review.py` and
+  `tests/test_lazy_tabs_api.py` fail with `dict contains fields not in fieldnames: 'previous_id'`
+  (their CSV fixtures predate the `previous_id` column). Report these as pre-existing, never as passes;
+  any other failure is new.
+- There is no lint config; `python -m py_compile <changed files>` is the minimum syntax check.
 
 ## Architecture
 
@@ -123,6 +136,24 @@ No test suite or lint config exists yet.
   ticket; the save response returns `{"message": "revised", "submission_id": <new>, "previous_id": <old>}`.
   List and detail payloads expose `previous_id` plus derived `superseded_by`. Resaving a final ticket sends
   no notification mail; a revision later finalized through draft->final notifies once, like any draft->final save.
+- Submit flow: TI saves draft -> `waiting_me` (TI required cells; each PdO owner is mailed once) -> MEs
+  fill ME cells and mark their modules done via `POST /pypcs/submissions/{id}/me-review`
+  (`{"reviewed": true|false, "modules": [...]?}`; owning ME or admin only, waiting_me only, required ME
+  cells of those modules must be filled) -> when every module with a PdO owner is reviewed, the TI
+  `submitted_by` account is mailed "ready for final submit" (admins if TI has no email) -> TI/admin
+  submits final. Final is not blocked by pending reviews; the UI only warns.
+  Reviewed modules are stored pipe-joined in the submission `me_reviewed_modules` column; saves keep a
+  module's review while it stays selected with the same PdO owners, and revisions start blank.
+  Reviews and the TI mail marker (`me_review_notified_at`) carry over only between waiting_me saves;
+  leaving waiting_me or a revision resets both, so each waiting_me cycle mails TI once. List and
+  detail payloads expose `me_review` (`total`, `reviewed_count`, `pending`, `complete`; detail adds
+  per-module `owners`) and permissions `can_me_review` / `me_review_modules`.
+- ME edit scope (Product Info and View 3) is by account email matching the module `pdo_owner` cell,
+  not by ticket status; an ME whose email is not in any owner cell is read-only everywhere.
+- Roles: `admin`, `ti`, `quality_rep` (label "Quality Rep"), `me`, `viewer`. `quality_rep` shares the
+  ME owner scope (`OWNER_SCOPED_ROLES` in `app/auth.py`: ME-role cells, View 3 rows, ME review; no
+  create, delete, or status change) and may also add/edit View 2 action items
+  (`require_action_item_editor`). ME and Quality Rep accounts need an email before approval or assignment.
 
 ## Data Layout and Migration
 

@@ -1,6 +1,6 @@
 import { useGetMeQuery } from '@/app/api/authApi';
 
-export const roleLabels = { admin: 'Admin', ti: 'TI', me: 'ME', viewer: 'Viewer' };
+export const roleLabels = { admin: 'Admin', ti: 'TI', quality_rep: 'Quality Rep', me: 'ME', viewer: 'Viewer' };
 
 export function useAuth() {
     const { data, isLoading, isFetching } = useGetMeQuery();
@@ -15,7 +15,9 @@ export function useAuth() {
         isAuthenticated: Boolean(user),
         isAdmin: role === 'admin',
         isTI: role === 'ti',
-        isME: role === 'me',
+        // Quality Rep edits Product Info / View 3 with the same PdO-owner scope as ME.
+        isME: role === 'me' || role === 'quality_rep',
+        isQualityRep: role === 'quality_rep',
         isViewer: role === 'viewer',
         isGuest: role === 'viewer',
     };
@@ -41,7 +43,7 @@ export function authErrorMessage(error) {
         user_not_found: 'That account could not be found.',
         last_admin: 'The last active admin cannot be disabled.',
         cannot_change_own_role: 'You cannot change your own role.',
-        email_required_for_me: 'An email address is required before assigning the ME role.',
+        email_required_for_me: 'An email address is required before assigning the ME or Quality Rep role.',
         user_not_active: 'Only active accounts can change roles.',
         me_cannot_change_status: 'ME users can save changes but cannot change submission status.',
         forbidden_fields: 'Some fields are not editable for your assigned modules.',

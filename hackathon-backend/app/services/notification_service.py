@@ -5,8 +5,9 @@ relay configured the message is logged instead of sent. A final submission sends
 email addressed to every PdO owner and product-group address, Cc'ing the ICMPCS working group
 and BCC'ing QUALITY_MATRIX_MAIL_BCC plus every active admin (and QUALITY_MATRIX_MAIL_ADMIN_BCC)
 so the admin copies stay hidden and cannot be edited away. A waiting-for-ME submission sends
-each PdO owner their own per-module email with the same admin BCC. An account request alerts
-every active admin.
+each PdO owner their own per-module email with the same admin BCC. When every owning ME marks
+their modules reviewed, the TI submitter gets a "ready for final submit" email. An account
+request alerts every active admin.
 """
 
 import argparse
@@ -666,6 +667,115 @@ def notify_waiting_me_submission(
             event="waiting_me", submission_id=submission_id, message=message, transport=transport,
             status="sent" if transport != "log" else "logged",
         )
+
+
+def build_me_review_complete_message(
+    *,
+    submission_id: str,
+    product_name: str,
+    prodgroup3: str,
+    ti_username: str,
+    ti_email: str,
+    modules: list[dict],
+    reviewer_username: str,
+) -> EmailMessage | None:
+    """Mail the TI submitter that every ME finished; falls back to admins when TI has no email."""
+    admin_bcc = collect_admin_bcc_addresses()
+    to_address = _recipient_address(ti_email) if ti_email else None
+    if to_address:
+        to_addresses = [to_address]
+        bcc_addresses = [a for a in admin_bcc if a.casefold() != to_address.casefold()]
+    else:
+        logger.warning(
+            "ME review complete for %s: TI submitter %r has no usable email; notifying admins.",
+            submission_id,
+            ti_username,
+        )
+        to_addresses, bcc_addresses = admin_bcc, []
+    if not to_addresses:
+        return None
+    url = f"{QUALITY_MATRIX_PUBLIC_URL}/product-info?submission={quote(submission_id, safe='')}"
+    subject = " ".join(
+        f"[Quality Matrix] ME review complete for {product_name} ({prodgroup3}) "
+        "- ready for final submit".split()
+    )
+    reviewed = [item for item in modules if item["owners"]]
+    intro = (
+        f"All MEs have reviewed product {product_name} (ProdGroup3: {prodgroup3}). "
+        "Please check the answers and submit the ticket as final:"
+    )
+    footer = "This is an automated message from Quality Matrix."
+    text_body = "\n".join(
+        [
+            f"Hello {ti_username or 'TI'},",
+            "",
+            intro,
+            *(f"- {item['module_key']}: {', '.join(item['owners'])}" for item in reviewed),
+            "",
+            f"Last review by: {reviewer_username}",
+            f"Open the ticket: {url}",
+            "",
+            footer,
+        ]
+    ) + "\n"
+    html_items = "".join(
+        f"<li>{html.escape(item['module_key'])}: {html.escape(', '.join(item['owners']))}</li>"
+        for item in reviewed
+    )
+    html_body = (
+        f"<p>Hello {html.escape(ti_username or 'TI')},</p>"
+        f"<p>{html.escape(intro)}</p>"
+        f"<ul>{html_items}</ul>"
+        f"<p>Last review by: {html.escape(reviewer_username)}</p>"
+        f'<p><a href="{html.escape(url, quote=True)}">Open the ticket</a></p>'
+        f"<p>{footer}</p>"
+    )
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = QUALITY_MATRIX_MAIL_FROM
+    message["To"] = ", ".join(to_addresses)
+    if bcc_addresses:
+        message["Bcc"] = ", ".join(bcc_addresses)
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    return message
+
+
+def notify_me_review_complete(**kwargs) -> None:
+    """Background-task entry point for the ready-for-final mail. Never raises."""
+    submission_id = kwargs.get("submission_id", "")
+    try:
+        message = build_me_review_complete_message(**kwargs)
+    except Exception:
+        logger.exception("Could not build the ME-review-complete mail for %s.", submission_id)
+        _log_mail_event(
+            event="me_review_complete", submission_id=submission_id,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="failed",
+            error="could not build the mail",
+        )
+        return
+    if message is None:
+        logger.warning("ME review complete for %s: no TI or admin recipient.", submission_id)
+        _log_mail_event(
+            event="me_review_complete", submission_id=submission_id,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="skipped",
+            error="no TI or admin recipient",
+        )
+        return
+    try:
+        transport = _deliver(message)
+    except Exception as exc:
+        logger.exception("Failed to send the ME-review-complete mail for %s.", submission_id)
+        _log_mail_event(
+            event="me_review_complete", submission_id=submission_id, message=message,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="failed",
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        return
+    _log_mail_event(
+        event="me_review_complete", submission_id=submission_id, message=message,
+        transport=transport, status="sent" if transport != "log" else "logged",
+    )
 
 
 

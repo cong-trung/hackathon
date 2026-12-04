@@ -363,6 +363,9 @@ export default function PYPCSMatrixSubmission({
     const [previousId, setPreviousId] = useState('');
     const [submissionStatus, setSubmissionStatus] = useState(null);
     const [submissionPermissions, setSubmissionPermissions] = useState(null);
+    // Per-module ME review progress while the ticket waits for ME (see /me-review).
+    const [meReview, setMeReview] = useState(null);
+    const [meReviewSaving, setMeReviewSaving] = useState(false);
     const [targetModule, setTargetModule] = useState(null);
     const [versions, setVersions] = useState({});
     const [conflict, setConflict] = useState(null);
@@ -430,6 +433,12 @@ export default function PYPCSMatrixSubmission({
             && isQuestionApplicableToModule(question, moduleKey)
             && !String(expanded[getCellKey(question.question_id, moduleKey)] || '').trim()).length]));
     const currentSnapshot = formSnapshot(selectedModules, role, cells);
+    const isDirty = currentSnapshot !== baseline.current;
+    const reviewScope = submissionPermissions?.me_review_modules;
+    const myReviewModules = (meReview?.modules || []).filter((module) => module.owners?.length
+        && (reviewScope === 'all' || (Array.isArray(reviewScope)
+            && reviewScope.some((key) => key.toLowerCase() === module.module_key.toLowerCase()))));
+    const myReviewDone = myReviewModules.length > 0 && myReviewModules.every((module) => module.reviewed);
 
     useEffect(() => {
         if (baseline.current !== null) {
@@ -495,6 +504,7 @@ export default function PYPCSMatrixSubmission({
         setRole('TI');
         originalMECells.current = [];
         setSubmissionPermissions(null);
+        setMeReview(null);
         setTargetModule(null);
         setQuestions([]);
         setCells({});
@@ -611,6 +621,7 @@ export default function PYPCSMatrixSubmission({
         setPreviousId(sub.previous_id || '');
         setSubmissionStatus(sub.status || 'final');
         setSubmissionPermissions(resumeSubmission.permissions || null);
+        setMeReview(resumeSubmission.me_review || null);
         setTargetModule(new URLSearchParams(location.search).get('module'));
         setVersions(sub.versions || {});
         setConflict(null);
@@ -1135,6 +1146,7 @@ export default function PYPCSMatrixSubmission({
                     : nextStatus === 'draft' ? `Saved as draft. ID: ${result.submission_id || 'N/A'}${revisionNote}`
                         : `Matrix submitted successfully. ID: ${result.submission_id || 'N/A'}${revisionNote}`,
             );
+            refreshReviewState(result.submission_id);
             return result.submission_id || null;
         } catch (error) {
             setStatusKind('error');
@@ -1179,6 +1191,7 @@ export default function PYPCSMatrixSubmission({
             setRole(nextRole);
             setSubmissionStatus(sub.status || 'final');
             setSubmissionPermissions(detail.permissions || null);
+            setMeReview(detail.me_review || null);
             originalMECells.current = (detail.cells || []).filter((cell) => cell.role === 'ME');
             setVersions(sub.versions || {});
             setCells(nextCells);
@@ -1245,6 +1258,50 @@ export default function PYPCSMatrixSubmission({
 
     async function handleSubmitTI() {
         await saveMatrix('waiting_me');
+    }
+
+    // Saves can move the ticket in or out of waiting_me or drop reviews (owner change), so
+    // refresh the review summary and permissions after each save. Failures keep the old state.
+    async function refreshReviewState(id) {
+        if (!id) return;
+        try {
+            const detail = await requestJson(`/pypcs/submissions/${encodeURIComponent(id)}`);
+            setMeReview(detail.me_review || null);
+            setSubmissionPermissions(detail.permissions || null);
+        } catch {
+            // The save already succeeded; the panel refreshes on the next load.
+        }
+    }
+
+    async function handleMeReview(reviewed) {
+        if (!submissionId || meReviewSaving) return;
+        setMeReviewSaving(true);
+        setStatusMessage('');
+        try {
+            const result = await requestJson(
+                `/pypcs/submissions/${encodeURIComponent(submissionId)}/me-review`,
+                { method: 'POST', body: JSON.stringify({ reviewed }) },
+            );
+            setMeReview(result.me_review || null);
+            store.dispatch(apiSlice.util.invalidateTags(['PYPCSSubmissions']));
+            setStatusKind('success');
+            setStatusMessage(!reviewed ? 'Review reopened.'
+                : result.me_review?.complete ? 'Review done. All MEs have reviewed; TI has been notified to submit final.'
+                    : 'Review done. Waiting for the other ME owners.');
+        } catch (error) {
+            setStatusKind('error');
+            if (Array.isArray(error.detail?.missing_required)) {
+                showSaveError(error);
+            } else if (error.detail?.message) {
+                setStatusMessage(error.detail.message);
+            } else if (error.status === 401 || error.status === 403) {
+                setStatusMessage(authErrorMessage(error));
+            } else {
+                setStatusMessage(`Failed to update the ME review: ${error.message}`);
+            }
+        } finally {
+            setMeReviewSaving(false);
+        }
     }
 
     async function handleSubmitFinal() {
@@ -1713,6 +1770,40 @@ export default function PYPCSMatrixSubmission({
                 </div>
             ) : null}
 
+            {submissionId && submissionStatus === 'waiting_me' && meReview ? (
+                <section aria-label="ME review" className={`flex shrink-0 flex-wrap items-center gap-2 rounded-md border px-3 py-1.5 text-sm ${meReview.complete
+                    ? 'border-status-success-foreground/40 bg-status-success text-status-success-foreground' : 'bg-card'}`}>
+                    <span className="font-medium">
+                        {meReview.total
+                            ? `ME review ${meReview.reviewed_count}/${meReview.total}`
+                            : 'No PdO owner set: TI completes the ME fields'}
+                    </span>
+                    {meReview.modules.filter((module) => module.owners?.length).map((module) => (
+                        <span key={module.module_key}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${module.reviewed
+                                ? 'border-status-success-foreground/40 bg-status-success text-status-success-foreground'
+                                : 'text-muted-foreground'}`}
+                            title={`Owner: ${module.owners.join(', ')}`}>
+                            {module.reviewed && <Check className="size-3" aria-hidden="true" />}
+                            {module.module_key}
+                            <span className="sr-only">{module.reviewed ? ' reviewed' : ' pending'}</span>
+                        </span>
+                    ))}
+                    {meReview.complete && !isME && <span>All MEs reviewed. Ready for final submit.</span>}
+                    {submissionPermissions?.can_me_review && myReviewModules.length > 0 && (
+                        <Button type="button" size="sm" className="ml-auto h-7"
+                            variant={myReviewDone ? 'outline' : 'default'}
+                            disabled={meReviewSaving || loading || isDirty || Boolean(conflict)}
+                            title={isDirty ? 'Save your changes first' : undefined}
+                            onClick={() => handleMeReview(!myReviewDone)}>
+                            {meReviewSaving ? 'Working...'
+                                : myReviewDone ? (isME ? 'Reopen my review' : 'Reopen ME review')
+                                    : (isME ? 'Mark my review done' : 'Mark ME review done')}
+                        </Button>
+                    )}
+                </section>
+            ) : null}
+
             {sharedQuestions.length || modules.length ? (
                 <div className="grid shrink-0 grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2 xl:grid-cols-3">
                     <div className="min-w-0 space-y-1">
@@ -1868,6 +1959,11 @@ export default function PYPCSMatrixSubmission({
                                 message, then confirm. Closing this dialog cancels the submit and saves nothing.
                             </DialogDescription>
                         </DialogHeader>
+                        {submissionStatus === 'waiting_me' && meReview?.pending?.length > 0 && (
+                            <p role="status" className="rounded border border-status-warning-foreground/40 bg-status-warning px-3 py-2 text-sm text-status-warning-foreground">
+                                ME review is still pending for {meReview.pending.join(', ')}. You can still submit final.
+                            </p>
+                        )}
                         {mailReview.loading ? (
                             <p className="py-6 text-sm text-muted-foreground">Preparing the mail...</p>
                         ) : (

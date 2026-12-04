@@ -21,6 +21,21 @@
 
 There is no `npm test`, `npm run lint`, or `npm run typecheck` script defined. There are no test files in the repo.
 
+## Quality gate
+
+Run from `hackathon-frontend` before reporting a change done or committing:
+
+```powershell
+npx eslint <changed .js/.jsx files> 2>&1 | Select-Object -Last 20
+npx vite build 2>&1 | Select-Object -Last 8
+```
+
+- Known baseline (2026-12-04): `src/server/services/pypcsService.js` line 51 reports
+  `'Buffer' is not defined (no-undef)` in `proxyRawRequest`; it predates current work.
+- For UI changes, a successful build is not proof of correct rendering; add a browser check.
+- New FastAPI endpoints also need an Express proxy route in `src/server/services/pypcsService.js`
+  and `src/server/routes/api.js`, or the browser call returns 404.
+
 ## Path Aliases & Imports
 
 - `@/` → `src/client/` (vite.config.js alias + jsconfig.json)

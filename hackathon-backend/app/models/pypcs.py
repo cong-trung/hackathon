@@ -39,6 +39,16 @@ class PYPCSMatrixSubmissionRequest(BaseModel):
     mail_cc: list[str] | None = None
 
 
+class PYPCSMeReviewRequest(BaseModel):
+    """Mark (or reopen) the ME review of owned modules on a waiting_me ticket.
+
+    `modules` defaults to every module the caller may review.
+    """
+
+    reviewed: bool = True
+    modules: list[str] | None = None
+
+
 class PYPCSMatrixMailPreviewRequest(BaseModel):
     """Compose the final-submission mail for review without saving or sending anything."""
 

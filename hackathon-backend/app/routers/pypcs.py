@@ -11,8 +11,11 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 
 from app.auth import (
-    ROLE_ME,
+    OWNER_SCOPED_ROLES,
+    ROLE_ADMIN,
+    find_user,
     get_optional_user,
+    require_action_item_editor,
     require_admin,
     require_product_info_editor,
     require_ti_or_admin,
@@ -46,6 +49,7 @@ from app.models.pypcs import (
     PYPCSMatrixMailPreviewRequest,
     PYPCSMatrixSubmissionRequest,
     PYPCSActionItemRequest,
+    PYPCSMeReviewRequest,
     PYPCSQuestionDescriptionUpdate,
     PYPCSVisibleQuestionsRequest,
 )
@@ -81,7 +85,16 @@ from app.services.change_log import (
 from app.services.notification_service import (
     build_final_submission_preview,
     notify_final_submission,
+    notify_me_review_complete,
     notify_waiting_me_submission,
+)
+from app.services.me_review import (
+    ME_NOTIFIED_FIELD,
+    ME_REVIEWED_FIELD,
+    carried_reviewed_modules,
+    me_review_summary,
+    review_modules,
+    reviewed_modules,
 )
 from app.services.product_action_matrix_service import invalidate_product_action_matrix_cache
 from app.services.submission_history import (
@@ -544,7 +557,7 @@ def get_pypcs_action_item_options():
 
 @router.post("/pypcs/action-items", status_code=201)
 def create_pypcs_action_item(
-    payload: PYPCSActionItemRequest, user: dict = Depends(require_ti_or_admin)
+    payload: PYPCSActionItemRequest, user: dict = Depends(require_action_item_editor)
 ):
     payload.update_by = user["username"]
     validate_action_item(payload)
@@ -566,7 +579,7 @@ def create_pypcs_action_item(
 def update_pypcs_action_item(
     nbr: int,
     payload: PYPCSActionItemRequest,
-    user: dict = Depends(require_ti_or_admin),
+    user: dict = Depends(require_action_item_editor),
 ):
     payload.update_by = user["username"]
     validate_action_item(payload)
@@ -661,7 +674,7 @@ def _record_action_item_changes(
 
 def _required_roles_for(status: str, role: str | None) -> set[str]:
     """Question roles whose required cells must be complete; ME saves are not checked."""
-    if value_to_str(role).strip().lower() == ROLE_ME:
+    if value_to_str(role).strip().lower() in OWNER_SCOPED_ROLES:
         return set()
     if status == "final":
         return {"TI", "ME"}
@@ -791,10 +804,10 @@ def _persist_matrix_submission(
                 previous_id = submission_id
                 submission_id = str(uuid.uuid4())
 
-        is_me = user_role == ROLE_ME
+        is_me = user_role in OWNER_SCOPED_ROLES
         owned_folded: set[str] = set()
         if is_me:
-            if scope != ROLE_ME.upper():
+            if scope != "ME":
                 raise HTTPException(
                     status_code=403,
                     detail={"code": "forbidden_fields", "message": "ME saves must use role ME.", "fields": ["role"]},
@@ -967,6 +980,36 @@ def _persist_matrix_submission(
                 for row in merged_cells
             )
         )
+        # Reviews and the TI mail marker carry over only between waiting_me saves of the same
+        # ticket; leaving waiting_me or a revision starts a new review cycle. Within a cycle a
+        # module stays reviewed while it is still selected and its PdO owners are unchanged.
+        keep_review_cycle = bool(
+            existing_submission
+            and not is_revision
+            and normalize_status(existing_submission.get("status", "")) == "waiting_me"
+            and normalize_status(req.status) == "waiting_me"
+        )
+        submission_row[ME_REVIEWED_FIELD] = (
+            carried_reviewed_modules(
+                existing_submission,
+                selected_modules_ordered,
+                build_owner_index(scoped_existing_cells),
+                build_owner_index(
+                    [
+                        row for row in merged_cells
+                        if value_to_str(row.get("submission_id", "")) == submission_id
+                    ]
+                ),
+                submission_id,
+            )
+            if keep_review_cycle
+            else ""
+        )
+        submission_row[ME_NOTIFIED_FIELD] = (
+            value_to_str(existing_submission.get(ME_NOTIFIED_FIELD, ""))
+            if keep_review_cycle
+            else ""
+        )
         if is_me:
             # ME may only change ME-role cells in owned modules; the stored role is kept.
             submission_row["role"] = value_to_str(existing_submission.get("role", ""))
@@ -1004,7 +1047,8 @@ def _persist_matrix_submission(
         submission_headers = [
             "submission_id", "created_at", "updated_at", "submitted_by", "role",
             "selected_modules", "product_name", "prodgroup3", "operation",
-            "answer_count", "status", "previous_id",
+            "answer_count", "status", "previous_id", ME_REVIEWED_FIELD,
+                        ME_NOTIFIED_FIELD,
         ]
         upsert_rows_to_csv(
             PYPCS_SUBMISSIONS_FILE,
@@ -1342,7 +1386,8 @@ def list_pypcs_submissions(
                 row.get("submission_id", "")
             )
 
-    for row in rows[offset : offset + limit]:
+    page_rows = rows[offset : offset + limit]
+    for row in page_rows:
         items.append(
             {
                 "submission_id": value_to_str(row.get("submission_id", "")),
@@ -1368,7 +1413,7 @@ def list_pypcs_submissions(
             }
         )
 
-    for item in items:
+    for row, item in zip(page_rows, items):
         permissions = submission_permissions(
             user,
             item["status"],
@@ -1379,7 +1424,11 @@ def list_pypcs_submissions(
             can_final=permissions["can_final"],
             can_submit_ti=permissions["can_submit_ti"],
             can_delete=permissions["can_delete"],
+            can_me_review=permissions["can_me_review"],
         )
+        review = me_review_summary(row, owner_index, item["status"])
+        # Owner emails stay private in the anonymous list (see pdo_owner_emails below).
+        item["me_review"] = {key: review[key] for key in ("total", "reviewed_count", "pending", "complete")}
         if user:
             item["pdo_owner_emails"] = pdo_owner_emails(owner_index, item["submission_id"])
 
@@ -1583,6 +1632,11 @@ def get_pypcs_submission_detail(
                 user_email(user),
             ),
         ),
+        "me_review": me_review_summary(
+            submission,
+            build_owner_index(submission_cells),
+            normalize_status(submission.get("status", "")),
+        ),
     }
 
 
@@ -1605,6 +1659,212 @@ def get_pypcs_submission_history(submission_id: str):
         }
         for row in rows
     ]
+
+
+def _missing_me_required(
+    submission_cells: list[dict[str, str]], modules: list[str]
+) -> list[dict[str, str]]:
+    """Required ME-role cells still blank in the given modules."""
+    questions = {
+        question["question_id"]: question
+        for question in (
+            normalize_pypcs_question(row) for row in read_generic_csv(PYPCS_QUESTIONS_FILE)
+        )
+        if question["question_id"]
+    }
+    answers = {
+        (
+            value_to_str(row.get("question_id", "")),
+            canonical_module_key(row.get("module_key", "")).casefold(),
+        ): value_to_str(row.get("answer", "")).strip()
+        for row in submission_cells
+        if value_to_str(row.get("module_key", "")).strip()
+    }
+    targets = {module.casefold() for module in modules}
+    missing = []
+    for row in read_generic_csv(PYPCS_QUESTION_MODULE_MAP_FILE):
+        mapping = normalize_pypcs_map(row)
+        if not (mapping["visible_default"] and mapping["required"]):
+            continue
+        module_key = canonical_module_key(mapping["module_key"])
+        question = questions.get(mapping["question_id"])
+        if (
+            module_key.casefold() not in targets
+            or not question
+            or question.get("role", "").strip().upper() != "ME"
+        ):
+            continue
+        if not answers.get((mapping["question_id"], module_key.casefold())):
+            missing.append(
+                {
+                    "question_id": mapping["question_id"],
+                    "module_key": module_key,
+                    "display_label": question.get("display_label", mapping["question_id"]),
+                    "role": "ME",
+                }
+            )
+    return missing
+
+
+@router.post("/pypcs/submissions/{submission_id}/me-review")
+def set_pypcs_me_review(
+    submission_id: str,
+    req: PYPCSMeReviewRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(require_product_info_editor),
+):
+    """Mark (or reopen) the ME review of modules on a waiting_me ticket.
+
+    Owning MEs mark their own modules; admins may mark any owned module on an ME's behalf.
+    When the last owned module is marked, the TI submitter is emailed that the ticket is
+    ready for the final submit. TI still makes the final submit.
+    """
+    role = user.get("role")
+    if role != ROLE_ADMIN and role not in OWNER_SCOPED_ROLES:
+        raise HTTPException(status_code=403, detail={"code": "role_forbidden"})
+    target_id = value_to_str(submission_id)
+    with locked_files(PYPCS_SUBMISSIONS_FILE, PYPCS_SUBMISSION_CELLS_FILE):
+        submission = next(
+            (
+                row
+                for row in read_optional_csv(PYPCS_SUBMISSIONS_FILE)
+                if value_to_str(row.get("submission_id", "")) == target_id
+            ),
+            None,
+        )
+        if submission is None:
+            raise HTTPException(status_code=404, detail="PYPCS submission not found.")
+        status = normalize_status(submission.get("status", ""))
+        if status != "waiting_me":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "not_waiting_me",
+                    "message": "ME review is only open while the ticket is waiting for ME.",
+                },
+            )
+        submission_cells = [
+            row
+            for row in read_optional_csv(PYPCS_SUBMISSION_CELLS_FILE)
+            if value_to_str(row.get("submission_id", "")) == target_id
+        ]
+        index = build_owner_index(submission_cells)
+        reviewable = review_modules(submission, index)
+        if role in OWNER_SCOPED_ROLES:
+            owned = {module.casefold() for module in owned_modules(index, target_id, user_email(user))}
+            allowed = [module for module in reviewable if module.casefold() in owned]
+            if not allowed:
+                raise HTTPException(status_code=403, detail={"code": "me_no_owned_modules"})
+        else:
+            allowed = reviewable
+        allowed_by_fold = {module.casefold(): module for module in allowed}
+        if req.modules is None:
+            requested = list(allowed)
+        else:
+            requested_keys = [canonical_module_key(module) for module in req.modules]
+            outside = sorted(
+                {key for key in requested_keys if key.casefold() not in allowed_by_fold}
+            )
+            if outside or not requested_keys:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "forbidden_modules",
+                        "message": "You can only review modules where you are the PdO owner.",
+                        "fields": outside,
+                    },
+                )
+            requested = list(
+                dict.fromkeys(allowed_by_fold[key.casefold()] for key in requested_keys)
+            )
+        if not requested:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "no_review_modules",
+                    "message": "No module on this ticket has a PdO owner to review.",
+                },
+            )
+        if req.reviewed:
+            missing = _missing_me_required(submission_cells, requested)
+            if missing:
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "message": "Fill the required ME fields before marking the review done.",
+                        "missing_required": missing,
+                    },
+                )
+
+        current = reviewed_modules(submission)
+        requested_folded = {module.casefold() for module in requested}
+        if req.reviewed:
+            current_folded = {module.casefold() for module in current}
+            updated = current + [module for module in requested if module.casefold() not in current_folded]
+        else:
+            updated = [module for module in current if module.casefold() not in requested_folded]
+        changed = [
+            module
+            for module in requested
+            if (module.casefold() in {m.casefold() for m in current}) != req.reviewed
+        ]
+        saved_submission = {**submission, ME_REVIEWED_FIELD: "|".join(updated)}
+        after = me_review_summary(saved_submission, index, status)
+        # One TI mail per waiting_me cycle: the marker is blank until the mail is queued.
+        send_ti_mail = after["complete"] and not value_to_str(
+            submission.get(ME_NOTIFIED_FIELD, "")
+        ).strip()
+        if send_ti_mail:
+            saved_submission[ME_NOTIFIED_FIELD] = datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+        if changed or send_ti_mail:
+            headers = read_generic_csv_headers(PYPCS_SUBMISSIONS_FILE)
+            upsert_rows_to_csv(
+                PYPCS_SUBMISSIONS_FILE,
+                "submission_id",
+                target_id,
+                [saved_submission],
+                list(dict.fromkeys([*headers, ME_REVIEWED_FIELD, ME_NOTIFIED_FIELD])),
+            )
+        if changed:
+            record_changes(
+                username=user["username"],
+                role=role,
+                entity_type="product_info",
+                entity_id=target_id,
+                ticket_label=(
+                    f"{value_to_str(submission.get('product_name', ''))} "
+                    f"({value_to_str(submission.get('prodgroup3', ''))})"
+                ),
+                action="me_review",
+                request_id=new_request_id(),
+                changes=[
+                    FieldChange(
+                        field="me_review",
+                        module_key=module,
+                        old_value="pending" if req.reviewed else "done",
+                        new_value="done" if req.reviewed else "pending",
+                    )
+                    for module in changed
+                ],
+            )
+
+    if send_ti_mail:
+        ti_username = value_to_str(submission.get("submitted_by", ""))
+        ti_user = find_user(ti_username) or {}
+        logger.info("ME review complete for %s; notifying TI %s.", target_id, ti_username)
+        background_tasks.add_task(
+            notify_me_review_complete,
+            submission_id=target_id,
+            product_name=value_to_str(submission.get("product_name", "")),
+            prodgroup3=value_to_str(submission.get("prodgroup3", "")),
+            ti_username=ti_username,
+            ti_email=value_to_str(ti_user.get("email", "")),
+            modules=after["modules"],
+            reviewer_username=user["username"],
+        )
+    return {"submission_id": target_id, "me_review": after}
 
 
 @router.delete("/pypcs/submissions/{submission_id}")
@@ -1887,7 +2147,7 @@ def create_pypcs_matrix_submission(
             detail="selected_modules is required.",
         )
 
-    if user.get("role") == ROLE_ME and req.status not in {"draft", "waiting_me"}:
+    if user.get("role") in OWNER_SCOPED_ROLES and req.status not in {"draft", "waiting_me"}:
         raise HTTPException(
             status_code=403,
             detail={"code": "me_cannot_change_status"},

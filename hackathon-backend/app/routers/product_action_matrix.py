@@ -8,7 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
-from app.auth import ROLE_ME, get_optional_user, require_product_info_editor
+from app.auth import OWNER_SCOPED_ROLES, get_optional_user, require_product_info_editor
 from app.io.csv_excel import value_to_str
 from app.io.concurrency import locked_files, record_version
 from app.io.generic_csv import safe_int, split_pipe_value
@@ -73,7 +73,7 @@ def get_pypcs_product_action_matrix(
     offset: int = Query(default=0, ge=0),
     user: dict | None = Depends(get_optional_user),
 ):
-    owner_index = build_owner_index() if user_role(user) == ROLE_ME else {}
+    owner_index = build_owner_index() if user_role(user) in OWNER_SCOPED_ROLES else {}
     email = user_email(user)
 
     def apply_flags(rows):
@@ -119,7 +119,7 @@ def get_pypcs_product_action_matrix_row(
         raise _field_error(404, "product_key", "Product/module group not found.")
     row = detail["row"]
     owned = owned_modules(
-        build_owner_index() if user_role(user) == ROLE_ME else {},
+        build_owner_index() if user_role(user) in OWNER_SCOPED_ROLES else {},
         value_to_str(row.get("submission_id", "")),
         user_email(user),
     )
@@ -220,7 +220,7 @@ def _update_matrix_row(product_key, module_group, updated_by, mode, cells, user=
         if not target_rows:
             raise _field_error(404, "product_key", "Product/module group not found.")
 
-        if user_role(user) == ROLE_ME:
+        if user_role(user) in OWNER_SCOPED_ROLES:
             owned = owned_modules(
                 build_owner_index(),
                 value_to_str(target_rows[0].get("submission_id", "")),
@@ -407,7 +407,7 @@ def upload_pypcs_product_action_matrix_evidence(
         raise _field_error(
             422, "action_nbr", "action_nbr is not tagged for this module_group."
         )
-    if user_role(user) == ROLE_ME:
+    if user_role(user) in OWNER_SCOPED_ROLES:
         owned = owned_modules(
             build_owner_index(),
             value_to_str(detail["row"].get("submission_id", "")),

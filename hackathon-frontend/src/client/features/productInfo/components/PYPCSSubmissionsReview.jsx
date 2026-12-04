@@ -601,6 +601,20 @@ export default function PYPCSSubmissionsReview({
                                             >
                                                 {statusLabels[item.status] || item.status}
                                             </span>
+                                            {item.status === 'waiting_me' && item.me_review?.total > 0 ? (
+                                                <span
+                                                    className={`rounded-full border px-2 py-0.5 text-xs ${item.me_review.complete
+                                                        ? 'border-status-success-foreground/40 bg-status-success text-status-success-foreground'
+                                                        : 'text-muted-foreground'}`}
+                                                    title={item.me_review.pending?.length
+                                                        ? `Pending ME review: ${item.me_review.pending.join(', ')}`
+                                                        : 'All MEs reviewed'}
+                                                >
+                                                    {item.me_review.complete
+                                                        ? 'Ready for final'
+                                                        : `ME review ${item.me_review.reviewed_count}/${item.me_review.total}`}
+                                                </span>
+                                            ) : null}
                                             {item.superseded_by ? (
                                                 <span
                                                     className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"

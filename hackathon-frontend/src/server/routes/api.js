@@ -20,6 +20,7 @@ import {
     getPypcsSubmissionHistory,
     deletePypcsSubmission,
     duplicatePypcsSubmission,
+    setPypcsSubmissionMeReview,
     submitPypcsMatrixSubmission,
     previewPypcsMatrixSubmissionMail,
     getPypcsActionItems,
@@ -64,6 +65,7 @@ router.get('/pypcs/submissions/:submissionId/history', getPypcsSubmissionHistory
 router.get('/pypcs/submissions/:submissionId', getPypcsSubmissionDetail);
 router.delete('/pypcs/submissions/:submissionId', deletePypcsSubmission);
 router.post('/pypcs/submissions/:submissionId/duplicate', duplicatePypcsSubmission);
+router.post('/pypcs/submissions/:submissionId/me-review', setPypcsSubmissionMeReview);
 router.post('/pypcs/matrix-submission', submitPypcsMatrixSubmission);
 router.post('/pypcs/matrix-submission/mail-preview', previewPypcsMatrixSubmissionMail);
 router.get('/pypcs/option-review/meta', getPypcsOptionReviewMeta);

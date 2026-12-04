@@ -1,14 +1,14 @@
 """Role-based permission helpers for PYPCS submissions and product action matrix rows.
 
-ME (module owner) scope: a signed-in ME user owns every module whose per-module
-`pdo_owner` cell lists their account email. Owner emails are split on `,`, `;`,
+ME (module owner) scope: a signed-in ME or Quality Rep user owns every module whose
+per-module `pdo_owner` cell lists their account email. Owner emails are split on `,`, `;`,
 and line breaks, and compared case-insensitively.
 """
 
 import re
 from typing import Any
 
-from app.auth import ROLE_ADMIN, ROLE_ME, ROLE_TI
+from app.auth import OWNER_SCOPED_ROLES, ROLE_ADMIN, ROLE_TI
 from app.io.csv_excel import value_to_str
 from app.io.generic_csv import read_optional_csv, split_pipe_value
 from app.services.pypcs_service import (
@@ -92,26 +92,34 @@ def submission_permissions(
 
     can_submit_ti is true for TI/admin while the submission is draft (or new), so the TI
     part can be sent to waiting_me. can_final stays TI/admin and is not final.
+    can_me_review lets an owning ME (or an admin on their behalf) mark modules reviewed
+    while the ticket is waiting_me; me_review_modules lists the modules they may mark.
     """
     role = user_role(user)
     status_key = value_to_str(status).strip().lower()
     is_final = status_key == "final"
+    is_waiting_me = status_key == "waiting_me"
     can_submit_ti = role in {ROLE_ADMIN, ROLE_TI} and status_key in {"draft", "new"}
     if role == ROLE_ADMIN or (role == ROLE_TI and not is_final):
+        is_admin = role == ROLE_ADMIN
         return {
             "can_edit": True,
             "can_final": True,
             "can_submit_ti": can_submit_ti,
             "can_delete": True,
+            "can_me_review": is_admin and is_waiting_me,
+            "me_review_modules": "all" if is_admin and is_waiting_me else [],
             "editable_modules": "all",
             "editable_question_roles": ["TI", "ME"],
         }
-    if role == ROLE_ME and not is_final and owned:
+    if role in OWNER_SCOPED_ROLES and not is_final and owned:
         return {
             "can_edit": True,
             "can_final": False,
             "can_submit_ti": False,
             "can_delete": False,
+            "can_me_review": is_waiting_me,
+            "me_review_modules": list(owned) if is_waiting_me else [],
             "editable_modules": list(owned),
             "editable_question_roles": [ME_QUESTION_ROLE],
         }
@@ -120,6 +128,8 @@ def submission_permissions(
         "can_final": False,
         "can_submit_ti": False,
         "can_delete": False,
+        "can_me_review": False,
+        "me_review_modules": [],
         "editable_modules": [],
         "editable_question_roles": [],
     }
@@ -134,7 +144,7 @@ def can_edit_matrix_row(
     role = user_role(user)
     if role in {ROLE_ADMIN, ROLE_TI}:
         return True
-    if role == ROLE_ME:
+    if role in OWNER_SCOPED_ROLES:
         owned_folded = {module.casefold() for module in owned}
         return any(
             value_to_str(module).strip().casefold() in owned_folded

@@ -14,7 +14,9 @@ from app.config import QUALITY_MATRIX_TRUSTED_PROXIES
 from app.auth import (
     ROLE_ADMIN,
     ROLE_ME,
+    ROLE_QUALITY_REP,
     ROLE_TI,
+    OWNER_SCOPED_ROLES,
     GUEST_USERNAME,
     ROLE_VIEWER,
     USER_FILE,
@@ -80,8 +82,8 @@ class RoleChangeRequest(BaseModel):
 
 
 # Roles accepted on approval. Legacy "editor" is stored as ti.
-_APPROVABLE_ROLES = {ROLE_ADMIN, ROLE_TI, ROLE_ME, ROLE_VIEWER, "editor"}
-_ASSIGNABLE_ROLES = {ROLE_ADMIN, ROLE_TI, ROLE_ME, ROLE_VIEWER}
+_APPROVABLE_ROLES = {ROLE_ADMIN, ROLE_TI, ROLE_ME, ROLE_QUALITY_REP, ROLE_VIEWER, "editor"}
+_ASSIGNABLE_ROLES = {ROLE_ADMIN, ROLE_TI, ROLE_ME, ROLE_QUALITY_REP, ROLE_VIEWER}
 
 
 class ChangePasswordRequest(BaseModel):
@@ -288,7 +290,7 @@ def auth_me(user: dict[str, str] = Depends(get_current_user)):
         "user": user,
         "permissions": {
             "can_create_product": role in {ROLE_ADMIN, ROLE_TI},
-            "can_edit_action_items": role in {ROLE_ADMIN, ROLE_TI},
+            "can_edit_action_items": role in {ROLE_ADMIN, ROLE_TI, ROLE_QUALITY_REP},
             "is_admin": role == ROLE_ADMIN,
         },
     }
@@ -367,7 +369,7 @@ def approve_user(
             raise HTTPException(status_code=409, detail={"code": "cannot_change_own_role"})
         if row.get("status") not in {"pending", "rejected"}:
             raise HTTPException(status_code=409, detail={"code": "not_approvable"})
-        if role == ROLE_ME and not value_to_str(row.get("email", "")).strip():
+        if role in OWNER_SCOPED_ROLES and not value_to_str(row.get("email", "")).strip():
             raise HTTPException(status_code=422, detail={"code": "email_required_for_me"})
         if normalize_role(row.get("role")) == ROLE_ADMIN and role != ROLE_ADMIN and row.get("status") == "active":
             active_admins = [item for item in rows if normalize_role(item.get("role")) == ROLE_ADMIN and item.get("status") == "active"]
@@ -425,7 +427,7 @@ def change_user_role(
             )
         if row.get("status") != "active":
             raise HTTPException(status_code=409, detail={"code": "user_not_active"})
-        if role == ROLE_ME and not value_to_str(row.get("email", "")).strip():
+        if role in OWNER_SCOPED_ROLES and not value_to_str(row.get("email", "")).strip():
             raise HTTPException(status_code=422, detail={"code": "email_required_for_me"})
         if normalize_role(row.get("role")) == ROLE_ADMIN and role != ROLE_ADMIN:
             active_admins = [item for item in rows if normalize_role(item.get("role")) == ROLE_ADMIN and item.get("status") == "active"]

@@ -564,7 +564,7 @@ def test_submissions_without_new_params_is_unchanged(env):
         "submission_id", "created_at", "submitted_by", "role", "selected_modules",
         "product_name", "prodgroup3", "operation", "answer_count", "status", "updated_at",
         "previous_id", "superseded_by",
-        "can_edit", "can_final", "can_submit_ti", "can_delete",
+        "can_edit", "can_final", "can_submit_ti", "can_delete", "can_me_review", "me_review",
     }
     stamps = [item["created_at"] for item in body["items"]]
     assert stamps == sorted(stamps, reverse=True)

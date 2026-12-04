@@ -39,10 +39,19 @@ GUEST_USERNAME = "guest"
 ROLE_ADMIN = "admin"
 ROLE_TI = "ti"
 ROLE_ME = "me"
+ROLE_QUALITY_REP = "quality_rep"
 ROLE_VIEWER = "viewer"
-ROLES = frozenset({ROLE_ADMIN, ROLE_TI, ROLE_ME, ROLE_VIEWER})
+ROLES = frozenset({ROLE_ADMIN, ROLE_TI, ROLE_ME, ROLE_QUALITY_REP, ROLE_VIEWER})
+# Roles scoped to modules whose pdo_owner lists their email (ME fields, View 3 rows, ME review).
+# Quality Rep has the ME scope plus edit rights on actionable items.
+OWNER_SCOPED_ROLES = frozenset({ROLE_ME, ROLE_QUALITY_REP})
 # Legacy role names still present in Users.csv or accepted on approval.
-_ROLE_ALIASES = {"editor": ROLE_TI, "guest": ROLE_VIEWER}
+_ROLE_ALIASES = {
+    "editor": ROLE_TI,
+    "guest": ROLE_VIEWER,
+    "qualityrep": ROLE_QUALITY_REP,
+    "quality rep": ROLE_QUALITY_REP,
+}
 _DUMMY_SALT = secrets.token_bytes(16)
 _DUMMY_HASH = hashlib.scrypt(
     b"unknown-user-password", salt=_DUMMY_SALT, n=2**14, r=8, p=1, dklen=32
@@ -92,6 +101,17 @@ def public_user(row: dict[str, str]) -> dict[str, str]:
 
 def normalize_username(value: str) -> str:
     return value.strip().lower()
+
+
+def find_user(username: str) -> dict[str, str] | None:
+    """Public row for one account by username (any status), or None."""
+    target = normalize_username(str(username or ""))
+    if not target:
+        return None
+    with locked_files(USER_FILE):
+        rows = _read_csv(USER_FILE, USER_HEADERS)
+    row = next((item for item in rows if item.get("username", "").lower() == target), None)
+    return public_user(row) if row else None
 
 
 def validate_username(value: str) -> str:
@@ -264,8 +284,10 @@ def require_roles(*roles: str):
 
 # Data edits (product basis, solutions, PDSolutions, action items, questions).
 require_ti_or_admin = require_roles(ROLE_ADMIN, ROLE_TI)
-# Product Info matrix submission: ME is allowed here but restricted by scope rules.
-require_product_info_editor = require_roles(ROLE_ADMIN, ROLE_TI, ROLE_ME)
+# Actionable items (View 2) add/edit; delete stays admin-only.
+require_action_item_editor = require_roles(ROLE_ADMIN, ROLE_TI, ROLE_QUALITY_REP)
+# Product Info matrix submission: ME/Quality Rep are allowed here but restricted by scope rules.
+require_product_info_editor = require_roles(ROLE_ADMIN, ROLE_TI, ROLE_ME, ROLE_QUALITY_REP)
 
 
 async def get_optional_user(request: Request) -> dict[str, str] | None:

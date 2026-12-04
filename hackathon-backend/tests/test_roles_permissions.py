@@ -48,6 +48,8 @@ USERS = [
     _user("legacyeditor", "editor", email="legacy@example.com"),
     _user("me1", "ME", email=OWNER_EMAIL),
     _user("me2", "ME", email=OTHER_EMAIL),
+    _user("qrep1", "quality_rep", email=OWNER_EMAIL),
+    _user("qrep2", "Quality Rep", email=OTHER_EMAIL),
     _user("viewer1", "viewer", email="viewer@example.com"),
     _user("legacyguest", "guest", email=""),
     _user("pending1", "viewer", status="pending", email="pending@example.com"),
@@ -267,6 +269,50 @@ def test_me_cannot_save_module_owned_by_someone_else(env):
         cells=[{"question_id": "ppv_sw_platform", "module_key": "STHI", "answer": "SST"}],
     )
     assert response.status_code == 403
+
+
+def test_quality_rep_has_me_scope_plus_action_item_edit(env):
+    client, data_dir, auth = env
+    qrep = client.get("/auth/me", headers=_headers(auth, "qrep1")).json()
+    assert qrep["user"]["role"] == "quality_rep"
+    assert qrep["permissions"]["can_create_product"] is False
+    assert qrep["permissions"]["can_edit_action_items"] is True
+    assert client.get("/auth/me", headers=_headers(auth, "qrep2")).json()["user"]["role"] == "quality_rep"
+
+    submission_id = _owned_submission(client, _headers(auth, "admin1"))
+    me_cell = [{"question_id": "ppv_sw_platform", "module_key": "STHI", "answer": "SST"}]
+    owned = _save(client, _headers(auth, "qrep1"), role="ME", submission_id=submission_id,
+                  selected_modules=["STHI"], cells=me_cell)
+    assert owned.status_code == 200, owned.text
+    not_owned = _save(client, _headers(auth, "qrep2"), role="ME", submission_id=submission_id,
+                      selected_modules=["STHI"], cells=me_cell)
+    assert not_owned.status_code == 403
+    created = _save(client, _headers(auth, "qrep1"), role="ME", selected_modules=["STHI"], cells=me_cell)
+    assert created.json()["detail"]["code"] == "me_cannot_create"
+    assert client.delete(
+        f"/pypcs/submissions/{submission_id}", headers=_headers(auth, "qrep1")
+    ).json()["detail"]["code"] == "role_forbidden"
+
+    item = {"actionable_item": "Quality rep item", "reference": "REF", "module": ["STHI"]}
+    response = client.post("/pypcs/action-items", json=item, headers=_headers(auth, "qrep1"))
+    assert response.status_code == 201, response.text
+    nbr = response.json()["nbr"]
+    assert client.put(
+        f"/pypcs/action-items/{nbr}", json=dict(item, actionable_item="Edited"),
+        headers=_headers(auth, "qrep1"),
+    ).status_code == 200
+    assert client.delete(f"/pypcs/action-items/{nbr}", headers=_headers(auth, "qrep1")).status_code == 403
+    assert client.post("/pypcs/action-items", json=item, headers=_headers(auth, "me1")).status_code == 403
+
+
+def test_quality_rep_role_can_be_assigned_and_requires_email(env):
+    client, _data_dir, auth = env
+    admin = _headers(auth, "admin1")
+    no_email = client.patch("/auth/users/noemail1/role", json={"role": "quality_rep"}, headers=admin)
+    assert no_email.json()["detail"]["code"] == "email_required_for_me"
+    assigned = client.patch("/auth/users/viewer1/role", json={"role": "quality_rep"}, headers=admin)
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["user"]["role"] == "quality_rep"
 
 
 def test_me_save_without_role_is_rejected(env):

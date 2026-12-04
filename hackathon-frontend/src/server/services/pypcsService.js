@@ -153,6 +153,19 @@ export async function duplicatePypcsSubmission(req, res) {
     );
 }
 
+export async function setPypcsSubmissionMeReview(req, res) {
+    const submissionId = encodeURIComponent(String(req.params.submissionId));
+    return proxyRequest(
+        res,
+        `${BACKEND_BASE_URL}/pypcs/submissions/${submissionId}/me-review`,
+        {
+            method: 'POST',
+            headers: requestHeaders(req, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify(req.body ?? {}),
+        },
+    );
+}
+
 export async function submitPypcsMatrixSubmission(req, res) {
     return proxyRequest(res, `${BACKEND_BASE_URL}/pypcs/matrix-submission`, {
         method: 'POST',

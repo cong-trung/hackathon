@@ -615,3 +615,108 @@ def test_change_log_offset_pages_newest_first(env):
     assert env.client.get(
         "/admin/changes", params={"limit": 1001}, headers=_headers(env, "admin1")
     ).status_code == 422
+
+
+# ---------- ME review hand-back to TI ----------
+
+
+def _me_review(env, username, sid, **body):
+    return env.client.post(
+        f"/pypcs/submissions/{sid}/me-review", json=body, headers=_headers(env, username)
+    )
+
+
+def test_me_review_done_notifies_ti_once_when_all_modules_reviewed(env):
+    sid = _save(env, "ti1", _ti_body("waiting_me")).json()["submission_id"]
+    env.smtp.sent.clear()
+
+    missing = _me_review(env, "me1", sid)
+    assert missing.status_code == 400
+    assert "ppv_sw_platform" in missing.text
+
+    assert _save(env, "me1", _me_body(sid)).status_code == 200
+    detail = env.client.get(f"/pypcs/submissions/{sid}", headers=_headers(env, "me1")).json()
+    assert detail["permissions"]["can_me_review"] is True
+
+    partial = _me_review(env, "me1", sid, modules=["sthi"])
+    assert partial.status_code == 200, partial.text
+    assert partial.json()["me_review"]["pending"] == ["HDMx_Class"]
+    assert env.smtp.sent == []
+
+    done = _me_review(env, "me1", sid)
+    assert done.status_code == 200, done.text
+    assert done.json()["me_review"]["complete"] is True
+    assert len(env.smtp.sent) == 1
+    mail = env.smtp.sent[0]
+    assert mail["To"] == "ti@example.com"
+    assert "ready for final submit" in mail["Subject"]
+    assert f"/product-info?submission={sid}" in mail.get_body(preferencelist=("plain",)).get_content()
+
+    assert _me_review(env, "me1", sid).status_code == 200
+    assert len(env.smtp.sent) == 1
+
+    listing = env.client.get("/pypcs/submissions", headers=_headers(env, "ti1")).json()
+    item = next(i for i in listing["items"] if i["submission_id"] == sid)
+    assert item["me_review"] == {"total": 2, "reviewed_count": 2, "pending": [], "complete": True}
+    assert _find(_change_rows(env, entity_id=sid), field="me_review", new_value="done")
+
+
+def test_me_review_scope_and_reset_rules(env):
+    draft_sid = _save(env, "ti1", _ti_body("draft")).json()["submission_id"]
+    assert _me_review(env, "me1", draft_sid).json()["detail"]["code"] == "not_waiting_me"
+
+    sid = _save(env, "ti1", _ti_body("waiting_me")).json()["submission_id"]
+    assert _save(env, "me1", _me_body(sid)).status_code == 200
+    assert _me_review(env, "ti1", sid).json()["detail"]["code"] == "role_forbidden"
+    assert _me_review(env, "me1", sid, modules=["OLB"]).json()["detail"]["code"] == "forbidden_modules"
+    assert _me_review(env, "me1", sid).status_code == 200
+
+    # A new PdO owner on HDMx_Class must review again; the TI save keeps the STHI review.
+    body = _ti_body("waiting_me", submission_id=sid)
+    for cell in body["cells"]:
+        if cell["question_id"] == "pdo_owner" and cell["module_key"] == "HDMx_Class":
+            cell["answer"] = "new.owner@example.com"
+    assert _save(env, "ti1", body).status_code == 200
+    review = env.client.get(f"/pypcs/submissions/{sid}").json()["me_review"]
+    assert review["pending"] == ["HDMx_Class"] and review["reviewed_count"] == 1
+
+    reopened = _me_review(env, "me1", sid, reviewed=False)
+    assert reopened.status_code == 200
+    assert reopened.json()["me_review"]["reviewed_count"] == 0
+
+    # Admin can mark on behalf of an owner who has no account yet.
+    assert _me_review(env, "admin1", sid).json()["me_review"]["complete"] is True
+
+
+def _ready_mails(env):
+    return [m for m in env.smtp.sent if "ready for final submit" in m["Subject"]]
+
+
+def test_reopen_and_remark_does_not_mail_ti_again(env):
+    sid = _save(env, "ti1", _ti_body("waiting_me")).json()["submission_id"]
+    assert _save(env, "me1", _me_body(sid)).status_code == 200
+    assert _me_review(env, "me1", sid).json()["me_review"]["complete"] is True
+    assert len(_ready_mails(env)) == 1
+
+    assert _me_review(env, "me1", sid, reviewed=False).status_code == 200
+    again = _me_review(env, "me1", sid)
+    assert again.status_code == 200
+    assert again.json()["me_review"]["complete"] is True
+    assert len(_ready_mails(env)) == 1
+
+
+def test_leaving_waiting_me_resets_reviews_and_mails_ti_again(env):
+    sid = _save(env, "ti1", _ti_body("waiting_me")).json()["submission_id"]
+    assert _save(env, "me1", _me_body(sid)).status_code == 200
+    assert _me_review(env, "me1", sid).json()["me_review"]["complete"] is True
+    assert len(_ready_mails(env)) == 1
+
+    assert _save(env, "ti1", _ti_body("draft", submission_id=sid)).status_code == 200
+    assert _save(env, "ti1", _ti_body("waiting_me", submission_id=sid)).status_code == 200
+    detail = env.client.get(f"/pypcs/submissions/{sid}", headers=_headers(env, "ti1")).json()
+    assert detail["me_review"]["reviewed_count"] == 0
+    assert detail["me_review"]["complete"] is False
+
+    assert _save(env, "me1", _me_body(sid)).status_code == 200
+    assert _me_review(env, "me1", sid).json()["me_review"]["complete"] is True
+    assert len(_ready_mails(env)) == 2
