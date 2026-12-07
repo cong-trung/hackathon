@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { DownloadIcon } from 'lucide-react';
 import { useGetAdminChangesQuery } from '@/app/api/adminApi';
 import DataTable from '@/shared/components/data-table/data-table';
 import { Button } from '@/shared/components/ui/button';
+import IconTooltipButton from '@/shared/components/icon-tooltip-button';
+import LinkifiedText, { stripUrls } from '@/shared/components/linkified-text';
 import { Input } from '@/shared/components/ui/input';
 import { Form } from '@/shared/components/ui/form';
 import { roleLabels } from '@/shared/hooks/useAuth';
@@ -21,8 +24,9 @@ const limit = 25;
 
 function valueCell(value) {
     if (!value) return <span className="text-muted-foreground">—</span>;
-    return value.length > 80 ? <details className="max-w-56 break-words"><summary className="cursor-pointer">{value.slice(0, 80)}…</summary>
-        <span className="whitespace-pre-wrap">{value}</span></details> : <span className="break-words">{value}</span>;
+    const plain = stripUrls(value);
+    return plain.length > 80 ? <details className="max-w-56 break-words"><summary className="cursor-pointer">{plain.slice(0, 80)}…</summary>
+        <LinkifiedText className="whitespace-pre-wrap" text={value} /></details> : <LinkifiedText className="break-words" text={value} />;
 }
 
 const columns = [
@@ -57,12 +61,12 @@ export default function ActivityTab({ active }) {
                 <label key={key} className="space-y-1 text-sm">{label}<Input type="date" {...form.register(key)} /></label>)}
             <Button type="submit" size="sm">Apply filters</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => { form.reset(emptyFilters); setFilters(emptyFilters); setPage(0); }}>Clear</Button>
-            <Button asChild size="sm" variant="outline"><a href={`/api/admin/changes/export.csv${exportParams.size ? `?${exportParams}` : ''}`}>Export CSV</a></Button>
+            <IconTooltipButton label="Export CSV" icon={DownloadIcon} asChild><a download href={`/api/admin/changes/export.csv${exportParams.size ? `?${exportParams}` : ''}`} /></IconTooltipButton>
         </form></Form>
         {Object.values(form.formState.errors).map((error, index) => <p role="alert" key={index} className="text-sm text-destructive">{error.message}</p>)}
         {isError ? <div role="alert" className="text-sm text-destructive">Could not load activity. <Button type="button" variant="outline" onClick={refetch}>Retry</Button></div>
             : <>
-                <p role="status" className="text-sm text-muted-foreground">{isFetching ? 'Loading activity...' : `${data?.total ?? 0} changes`}</p>
+                <p role="status" aria-live="polite" className={isFetching ? 'text-sm text-muted-foreground' : 'sr-only'}>{isFetching ? 'Loading activity...' : `${data?.total ?? 0} changes`}</p>
                 <DataTable columns={columns} data={data?.items || []} paginationPageSize={1000} TablePagination={() => null} />
                 <nav aria-label="Activity pages" className="flex items-center justify-end gap-3 text-sm">
                     <Button type="button" size="sm" variant="outline" disabled={page === 0 || isFetching} onClick={() => setPage((value) => value - 1)}>Previous</Button>

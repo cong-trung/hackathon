@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { Paperclip, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { authErrorMessage } from '@/shared/hooks/useAuth';
+import LinkifiedText, { stripUrls } from '@/shared/components/linkified-text';
 
 import {
     useUpdateProductActionMatrixRowMutation,
@@ -104,9 +105,9 @@ function ActionEditor({ action, index, cell, saved, form, focusRef, focused, upl
                     {action.event_id || `#${action.nbr}`}
                     {saved?.decision_state === 'draft' && <Badge variant="outline" className="ml-2 text-[0.625rem]">Draft</Badge>}
                 </p>
-                <p className="mt-1 line-clamp-3 text-sm" title={action.actionable_item}>{action.actionable_item}</p>
+                <p className="mt-1 line-clamp-3 text-sm" title={stripUrls(action.actionable_item)}><LinkifiedText text={action.actionable_item} /></p>
                 {saved?.not_applicable && <p className="mt-1 text-xs text-muted-foreground">
-                    {saved.suggested_comment || 'Auto: not applicable to this product type'}{' '}
+                    {saved.suggested_comment ? <LinkifiedText text={saved.suggested_comment} /> : 'Auto: not applicable to this product type'}{' '}
                     <span className="opacity-80">(NA preset - override if needed)</span>
                 </p>}
             </div>

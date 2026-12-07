@@ -19,6 +19,7 @@ export default {
 				subheader: 'hsl(var(--table-subheader))',
 				'subheader-foreground': 'hsl(var(--table-subheader-foreground))',
 				frozen: 'hsl(var(--table-frozen))',
+				'frozen-stripe': 'hsl(var(--table-frozen-stripe))',
 				stripe: 'hsl(var(--table-stripe))',
 				hover: 'hsl(var(--table-hover))',
 				link: 'hsl(var(--table-link))',

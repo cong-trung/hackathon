@@ -13,6 +13,8 @@ import LazyTabs from '@/shared/components/lazy-tabs/LazyTabs';
 import useServerTable from '@/shared/hooks/useServerTable';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
+import IconTooltipButton from '@/shared/components/icon-tooltip-button';
+import LinkifiedText, { hasUrl, stripUrls } from '@/shared/components/linkified-text';
 import { Checkbox } from '@/shared/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Input } from '@/shared/components/ui/input';
@@ -23,20 +25,28 @@ import {
 } from '@/shared/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/components/ui/tooltip';
 import { scrollbarClassName } from '@/shared/utils/scrollbar';
+import { columnWidth, tableWidth, vwColumnStyle } from '@/shared/utils/tableWidth';
 import RowEditor from '../components/RowEditor';
 import { mergeMatrixTabs } from '../tabs.config';
 
 const EMPTY = [];
 const attributes = [
-    ['product_name', 'Product', 192],
-    ['prodgroup3', 'ProdGroup3', 144],
-    ['module_group', 'Module', 128],
-    ['package', 'Package', 144],
-    ['bare_die_lid', 'Bare die / Lid', 144],
-    ['segment', 'Segment', 144],
-    ['fab_technology', 'Fab Technology', 160],
+    ['product_name', 'Product', 75],
+    ['module_group', 'Module', 55],
+    ['package', 'Package', 55],
+    ['bare_die_lid', 'Bare die / Lid', 45],
+    ['segment', 'Segment', 50],
+    ['fab_technology', 'Fab Technology', 60],
 ];
-const stickyColumns = new Set(['product_name', 'prodgroup3', 'module_group']);
+const sortableColumns = ['product_name', 'module_group'];
+const stickyColumns = new Set(['product_name', 'module_group']);
+// Sizes are tenths of vw: metadata totals 38.5vw (385 incl. completion 45), actions 7vw each.
+const COMPLETION_SIZE = 45;
+const ACTION_SIZE = 70;
+// Pixel floors (meta.minPx) so narrow viewports do not squeeze content.
+const ATTRIBUTE_MIN_PX = { product_name: 130, module_group: 80 };
+const COMPLETION_MIN_PX = 56;
+const ACTION_MIN_PX = 72;
 const statusFilterOptions = [
     { label: 'Yes', value: 'Yes' },
     { label: 'Pending (CP)', value: 'Pending' },
@@ -48,21 +58,7 @@ function stickyClass(column, header = false) {
     if (!stickyColumns.has(column.id)) return '';
     const edge = column.id === 'module_group'
         ? 'border-r-2 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]' : '';
-    return `sticky ${header ? 'z-30 bg-table-header' : 'z-10 bg-table-frozen group-hover:bg-table-hover'} ${edge}`;
-}
-
-// Table geometry is authored in px, so multiply by the app text scale to keep
-// columns, sticky offsets and wrapping in step with the chosen text size.
-const scaled = (value) => `calc(${value}px * var(--font-scale, 1) * var(--table-zoom, 1))`;
-
-function columnStyle(column) {
-    const width = scaled(column.getSize());
-    return {
-        width,
-        minWidth: width,
-        maxWidth: width,
-        ...(stickyColumns.has(column.id) ? { left: scaled(column.getStart()) } : {}),
-    };
+    return `sticky ${header ? 'z-30 bg-table-header' : 'z-10 bg-table-frozen group-even:bg-table-frozen-stripe group-hover:bg-table-hover'} ${edge}`;
 }
 
 function displayValue(value) {
@@ -130,11 +126,15 @@ function ProductCell({ row, table }) {
                 <span className="min-w-0 break-words font-semibold">{row.original.product_name || 'Unnamed product'}</span>
                 {row.original.submission_status === 'draft' && <Badge variant="outline" className="shrink-0 text-[0.625rem]">Draft</Badge>}
             </div>
-            {table.options.meta.canEdit && row.original.can_edit && applicableActions(row.original, table.options.meta.actions).length > 0 && <Button variant="outline" size="sm" type="button" className="mt-1 h-7 gap-1 px-2 text-xs"
-                onClick={() => table.options.meta.onEdit(row.original, null)}
-                aria-label={`Edit ${row.original.product_name} ${row.original.module_group}`}>
-                <PencilIcon className="size-3" /> Edit
-            </Button>}
+            {row.original.prodgroup3 && (
+                <div className="break-words text-[0.6875rem] text-muted-foreground">
+                    <span className="sr-only">ProdGroup3: </span>{displayValue(row.original.prodgroup3)}
+                </div>
+            )}
+            {table.options.meta.canEdit && row.original.can_edit && applicableActions(row.original, table.options.meta.actions).length > 0 && <IconTooltipButton
+                label={`Edit ${row.original.product_name} ${row.original.module_group}`} icon={PencilIcon}
+                type="button" className="mt-1 size-7"
+                onClick={() => table.options.meta.onEdit(row.original, null)} />}
         </div>
     );
 }
@@ -204,7 +204,8 @@ function StatusCell({ row, column, table }) {
             ? `${STATUS_DRAFT_STYLES[status] ?? 'bg-muted text-muted-foreground'} border border-dashed border-border`
             : STATUS_STYLES[status] ?? 'text-muted-foreground';
     const hover = STATUS_HOVER_STYLES[status] ?? 'hover:bg-muted';
-    const comment = `${cell?.comment || ''}${cell?.comment_truncated ? '…' : ''}`;
+    const cleanComment = stripUrls(cell?.comment || '');
+    const comment = `${cleanComment}${cell?.comment_truncated ? '…' : ''}`;
     const evidence = cell?.evidence ?? [];
     const description = autoNa
         ? 'NA applied automatically - this action does not apply to the product type. Open the row to see the reason.'
@@ -218,7 +219,7 @@ function StatusCell({ row, column, table }) {
         <span className="truncate">{label}</span><span className="shrink-0 text-[0.5625rem]">draft</span>
         {evidence.length > 0 && <Paperclip aria-hidden="true" className="size-3 shrink-0" />}
     </span> : <span className="flex items-center gap-1 truncate">
-        <span className="min-w-0 truncate">{`${label}${cell.comment ? ` (${cell.comment})` : ''}`}</span>
+        <span className="min-w-0 truncate">{`${label}${cleanComment ? ` (${cleanComment})` : ''}`}</span>
         {autoNa && <span className="shrink-0 text-[0.5625rem] opacity-80">auto</span>}
         {evidence.length > 0 && <Paperclip aria-hidden="true" className="size-3 shrink-0" />}
     </span>;
@@ -246,7 +247,8 @@ function columnsFor(actions, moduleOptions) {
             size,
             cell: key === 'product_name' ? ProductCell : key === 'module_group' ? ModuleCell : AttributeCell,
             meta: {
-                sortable: ['product_name', 'prodgroup3', 'module_group'].includes(key),
+                sortable: sortableColumns.includes(key),
+                minPx: ATTRIBUTE_MIN_PX[key],
                 filter: key === 'module_group'
                     ? { type: 'single', options: moduleOptions }
                     : { type: 'text', placeholder: 'Contains...' },
@@ -255,15 +257,15 @@ function columnsFor(actions, moduleOptions) {
         {
             id: 'completion',
             header: '% completion',
-            size: 110,
+            size: COMPLETION_SIZE,
             cell: CompletionCell,
-            meta: { sortable: true, filter: { type: 'number', placeholder: 'e.g. <100 or =100' } },
+            meta: { sortable: true, minPx: COMPLETION_MIN_PX, filter: { type: 'number', placeholder: 'e.g. <100 or =100' } },
         },
         ...actions.map((action) => ({
             id: `action-${action.nbr}`,
-            header: action.actionable_item,
-            size: 136,
-            meta: { action, filter: { type: 'choice', options: statusFilterOptions } },
+            header: stripUrls(action.actionable_item) || '—',
+            size: ACTION_SIZE,
+            meta: { action, minPx: ACTION_MIN_PX, filter: { type: 'choice', options: statusFilterOptions } },
             cell: StatusCell,
         })),
     ];
@@ -324,11 +326,13 @@ export default function QualityProductMatrixPage() {
         data: rows,
         columns,
         meta: tableMeta,
+        defaultColumn: { minSize: 0 },
         getRowId: (row) => `${row.product_key}::${row.module_group}`,
         getCoreRowModel: getCoreRowModel(),
     });
     const rowModel = table.getRowModel();
     const leafColumns = table.getAllLeafColumns();
+    const columnStyle = (column) => vwColumnStyle(column, stickyColumns.has(column.id), leafColumns);
     const productColumns = leafColumns.filter((column) => !column.columnDef.meta?.action);
     const exportUrl = `/api/pypcs/product-action-matrix/export${moduleGroup ? `?module_group=${encodeURIComponent(moduleGroup)}` : ''}`;
 
@@ -365,21 +369,23 @@ export default function QualityProductMatrixPage() {
                 <LazyTabs tabs={tabs} activeKey={requestedModule ?? '__all__'} urlParam="module" loading={!metaQuery.currentData}
                     onChange={() => { tableState.resetOffset(); setEditor(null); }} renderPanel={() => (
                     <>
-                <div className="flex flex-wrap items-center gap-4">
-                    <div className="relative w-full max-w-sm">
-                        <SearchIcon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                        <Input type="search" aria-label="Search products, ProdGroup3 or module"
-                            placeholder="Search products or modules" value={tableState.search}
-                            onChange={(event) => tableState.setSearch(event.target.value)} className="pl-9" />
-                    </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <label className="flex cursor-pointer items-center gap-2 text-sm">
                         <Checkbox checked={needsReview} onCheckedChange={(value) => { setNeedsReview(value === true); tableState.resetOffset(); }} />
                         Needs review only
                     </label>
-                    <span role="status" aria-live="polite" className="text-sm text-muted-foreground">{data?.total ?? 0} products found · {actions.length} actions</span>
-                    <Button asChild variant="outline" size="sm" className="ml-auto shrink-0">
-                        <a href={exportUrl} download><DownloadIcon className="mr-2 size-4" /> Export CSV</a>
-                    </Button>
+                    <span className="sr-only" role="status" aria-live="polite">{data?.total ?? 0} products found · {actions.length} actions</span>
+                    <div className="ml-auto flex w-full items-center gap-2 md:w-auto">
+                        <div className="relative min-w-0 flex-1 md:w-64 md:flex-none max-w-full">
+                            <SearchIcon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <Input type="search" aria-label="Search products, ProdGroup3 or module"
+                                placeholder="Search product, ProdGroup3, module" value={tableState.search}
+                                onChange={(event) => tableState.setSearch(event.target.value)} className="pl-9" />
+                        </div>
+                        <IconTooltipButton label="Export CSV" icon={DownloadIcon} asChild>
+                            <a href={exportUrl} download />
+                        </IconTooltipButton>
+                    </div>
                 </div>
                 {data?.overall && (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-xs"
@@ -412,9 +418,9 @@ export default function QualityProductMatrixPage() {
                     <div aria-busy={query.isFetching} className={`min-h-[320px] min-w-0 max-w-full overflow-auto rounded-md border border-table-border md:min-h-0 md:flex-1 ${scrollbarClassName}`}>
                         {query.isFetching && <p className="sr-only" role="status">Updating matrix</p>}
                         {moduleGroup && tabs.find((tab) => tab.key === moduleGroup)?.action_count === 0 && <p className="p-4 text-sm text-muted-foreground">No actionable items tagged for {moduleGroup}.</p>}
-                        <Table style={{ width: scaled(table.getTotalSize()) }} className="table-fixed border-separate border-spacing-0 text-xs">
+                        <Table style={{ width: tableWidth(leafColumns) }} className="table-fixed border-separate border-spacing-0 text-xs">
                             <colgroup>
-                                {leafColumns.map((column) => <col key={column.id} style={{ width: scaled(column.getSize()) }} />)}
+                                                        {leafColumns.map((column) => <col key={column.id} style={{ width: columnWidth(column) }} />)}
                             </colgroup>
                             <TableHeader className="sticky top-0 z-20 bg-table-header">
                                 <TableRow className="bg-table-header hover:bg-table-header">
@@ -447,7 +453,7 @@ export default function QualityProductMatrixPage() {
                                                             </span>
                                                         </TooltipTrigger>
                                                         <TooltipContent className="max-w-sm whitespace-pre-line break-words">
-                                                            {column.columnDef.header}{'\n'}Reference: {column.columnDef.meta.action.reference || '—'}
+                                                            {column.columnDef.header}{'\n'}Reference: {stripUrls(column.columnDef.meta.action.reference) || '—'}{hasUrl(column.columnDef.meta.action.reference) ? ' (open the description popover for the link)' : ''}
                                                         </TooltipContent>
                                                     </Tooltip>
                                                     <ColumnHeaderMenu
@@ -469,7 +475,6 @@ export default function QualityProductMatrixPage() {
                                     ))}
                                     {actions.map((action, index) => {
                                         const reference = String(action.reference || '').trim();
-                                        const isWebLink = /^https?:\/\//i.test(reference);
                                         return (
                                             <TableHead key={action.nbr} style={columnStyle(leafColumns[productColumns.length + index])}
                                                 className="h-[var(--table-subheader-h)] border-b border-r border-table-border bg-table-subheader align-top text-table-subheader-foreground">
@@ -481,16 +486,16 @@ export default function QualityProductMatrixPage() {
                                                                 if (event.currentTarget.matches(':focus-visible')) setActiveDescription(action.nbr);
                                                             }}
                                                             aria-label={`Details for ${action.event_id || `#${action.nbr}`}`}>
-                                                            {action.description?.trim() || action.actionable_item || '—'}
+                                                            {stripUrls(action.description?.trim() || action.actionable_item) || '—'}
                                                         </button>
                                                     </PopoverTrigger>
                                                     <PopoverContent className="max-h-[min(70vh,28rem)] w-80 max-w-[calc(100vw-2rem)] overflow-auto text-sm" align="start">
                                                         <p className="font-medium">Actionable item</p>
-                                                        <p className="whitespace-pre-wrap break-words">{action.actionable_item || '—'}</p>
+                                                        <p className="whitespace-pre-wrap break-words">{action.actionable_item ? <LinkifiedText text={action.actionable_item} /> : '—'}</p>
                                                         <p className="mt-2 font-medium">Reference</p>
-                                                        <p className="break-words">{isWebLink ? <a className="text-table-link underline" href={reference} target="_blank" rel="noopener noreferrer">{reference}</a> : reference || '—'}</p>
+                                                        <p className="break-words">{reference ? <LinkifiedText text={reference} /> : '—'}</p>
                                                         <p className="mt-2 font-medium">Description</p>
-                                                        <p className="whitespace-pre-wrap break-words">{action.description || '—'}</p>
+                                                        <p className="whitespace-pre-wrap break-words">{action.description ? <LinkifiedText text={action.description} /> : '—'}</p>
                                                     </PopoverContent>
                                                 </Popover>
                                             </TableHead>

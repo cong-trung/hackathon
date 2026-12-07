@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowDownUp, ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDownUp, ArrowDown, ArrowUp, RefreshCw, SearchIcon } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import store from '@/app/store';
 import { apiSlice } from '@/app/api/apiSlice';
@@ -10,6 +10,8 @@ import LazyTabs from '@/shared/components/lazy-tabs/LazyTabs';
 import useServerTable from '@/shared/hooks/useServerTable';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
+import IconTooltipButton from '@/shared/components/icon-tooltip-button';
+import LinkifiedText from '@/shared/components/linkified-text';
 import {
     Sheet,
     SheetContent,
@@ -316,7 +318,7 @@ export default function PYPCSSubmissionsReview({
                                 </td>
 
                                 <td className="border-b border-r border-table-border bg-table-subheader p-3 text-xs text-table-subheader-foreground">
-                                    {row.description}
+                                    <LinkifiedText text={row.description} />
                                 </td>
 
                                 <td className="border-b border-r border-table-border p-3 text-center font-medium">
@@ -342,7 +344,7 @@ export default function PYPCSSubmissionsReview({
                                             key={moduleKey}
                                             className="border-b border-r border-table-border bg-background p-3"
                                         >
-                                            {displayAnswer(row.question_id, cell.answer, cell.field_type)}
+                                            <LinkifiedText text={displayAnswer(row.question_id, cell.answer, cell.field_type)} />
                                         </td>
                                     );
                                 })}
@@ -383,7 +385,9 @@ export default function PYPCSSubmissionsReview({
                                     {answer.display_label ||
                                         answer.question_id}
                                 </td>
-                                <td className="border-b border-r border-table-border p-3">{displayAnswer(answer.question_id, answer.answer, answer.field_type)}</td>
+                                <td className="border-b border-r border-table-border p-3">
+                                    <LinkifiedText text={displayAnswer(answer.question_id, answer.answer, answer.field_type)} />
+                                </td>
                                 <td className="border-b border-r border-table-border p-3">{answer.role}</td>
                                 <td className="border-b border-r border-table-border p-3">
                                     {(answer.applies_to || []).join(', ')}
@@ -494,7 +498,7 @@ export default function PYPCSSubmissionsReview({
                             <span className="font-medium">{entry.action}</span>{' · '}
                             <time dateTime={entry.changed_at}>{new Date(entry.changed_at).toLocaleString()}</time>{' · '}
                             {entry.changed_by}
-                            {entry.reason ? <p className="text-muted-foreground">{entry.reason}</p> : null}
+                            {entry.reason ? <p className="text-muted-foreground"><LinkifiedText text={entry.reason} /></p> : null}
                         </li>
                     ))}</ul> : null}
                 </section>
@@ -508,32 +512,36 @@ export default function PYPCSSubmissionsReview({
                 <h1 className="sr-only">Product Info</h1>
                 {modeSwitch}
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                    <label htmlFor="review-search" className="text-sm font-medium">
-                        Search
-                    </label>
-                    <Input
-                        id="review-search"
-                        type="search"
-                        placeholder="Search submissions"
-                        className="w-44 sm:w-52"
-                        value={tableState.search}
-                        onChange={(event) => tableState.setSearch(event.target.value)}
-                    />
+                    <div className="relative">
+                        <label htmlFor="review-search" className="sr-only">
+                            Search
+                        </label>
+                        <SearchIcon
+                            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                            aria-hidden="true"
+                        />
+                        <Input
+                            id="review-search"
+                            type="search"
+                            placeholder="Search submissions"
+                            className="w-full pl-9 md:w-64"
+                            value={tableState.search}
+                            onChange={(event) => tableState.setSearch(event.target.value)}
+                        />
+                    </div>
                     {isME && <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={assignedOnly}
                         onChange={(event) => { setAssignedOnly(event.target.checked); tableState.resetOffset(); }} />Assigned to me ({metaQuery.currentData?.assigned_to_me_count ?? 0})</label>}
-                    <span role="status" aria-live="polite" className="whitespace-nowrap text-sm text-muted-foreground">
+                    <span className="sr-only" role="status" aria-live="polite">
                         {listQuery.currentData?.total ?? 0} submissions found
                     </span>
-                    <Button
+                    <IconTooltipButton
                         ref={refreshButton}
+                        label="Refresh"
+                        icon={RefreshCw}
                         type="button"
-                        size="sm"
-                        variant="outline"
                         onClick={loadSubmissions}
                         disabled={loading || listQuery.isFetching}
-                    >
-                        Refresh
-                    </Button>
+                    />
                 </div>
             </div>
 

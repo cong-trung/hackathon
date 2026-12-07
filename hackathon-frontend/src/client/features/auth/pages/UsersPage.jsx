@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SearchIcon } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useApproveUserMutation, useChangeUserRoleMutation, useDisableUserMutation, useGetUsersMetaQuery, useGetUsersPageQuery, useRejectUserMutation } from '@/app/api/authApi';
 import DataTable from '@/shared/components/data-table/data-table';
@@ -59,7 +60,7 @@ export default function UsersPage() {
         }
     }
 
-    return <main className="mx-auto w-full max-w-6xl space-y-5">
+    return <main className="w-full min-w-0 space-y-5">
         <header><h1 className="text-2xl font-semibold">Users</h1>
             <p className="text-sm text-muted-foreground">Review requests and manage access.</p></header>
         <LazyTabs tabs={[{ key: 'users', label: 'Users' }, { key: 'activity', label: 'Activity' }, { key: 'dashboard', label: 'Dashboard' }]}
@@ -70,10 +71,14 @@ export default function UsersPage() {
                     {metaQuery.isError && <div role="alert"><p>{authErrorMessage(metaQuery.error)}</p><Button variant="outline" onClick={metaQuery.refetch}>Retry</Button></div>}
                     <LazyTabs tabs={tabs} activeKey={status} urlParam="status" loading={!metaQuery.data}
                         onChange={() => { tableState.resetOffset(); setError(''); }} renderPanel={() => (<>
-                            <label className="flex max-w-sm flex-col gap-1 text-sm font-medium" htmlFor="users-search">Search users
-                                <Input id="users-search" type="search" value={tableState.search}
-                                    onChange={(event) => tableState.setSearch(event.target.value)} placeholder="Name, username, or email" />
-                            </label>
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                                <label className="sr-only" htmlFor="users-search">Search users</label>
+                                <div className="relative w-full md:w-64">
+                                    <SearchIcon aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                                    <Input id="users-search" type="search" className="pl-9" value={tableState.search}
+                                        onChange={(event) => tableState.setSearch(event.target.value)} placeholder="Name, username, or email" />
+                                </div>
+                            </div>
                             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                             {loadingPage ? <p role="status">Loading users...</p> : isError ?
                                 <div role="alert"><p>{authErrorMessage(listError)}</p><Button variant="outline" onClick={refetch}>Retry</Button></div> :

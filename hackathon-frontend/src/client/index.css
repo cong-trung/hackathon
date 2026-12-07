@@ -37,7 +37,8 @@
         --table-header-foreground: 220 15% 90%;
         --table-subheader: 228 16% 24%;
         --table-subheader-foreground: 220 15% 88%;
-        --table-frozen: 228 17% 20%;
+        --table-frozen: 224 24% 25%;
+        --table-frozen-stripe: 224 24% 27%;
         --table-stripe: 228 17% 21%;
         --table-hover: 228 16% 27%;
         --table-link: 42 52% 76%;
@@ -88,7 +89,8 @@
         --table-header-foreground: 0 0% 100%;
         --table-subheader: 209 41% 86%;
         --table-subheader-foreground: 218 46% 17%;
-        --table-frozen: 210 30% 95%;
+        --table-frozen: 208 40% 92%;
+        --table-frozen-stripe: 208 40% 90%;
         --table-stripe: 210 25% 97%;
         --table-hover: 205 55% 89%;
         --table-link: 205 100% 30%;
@@ -138,7 +140,8 @@
         --table-header-foreground: 208 32% 92%;
         --table-subheader: 212 40% 24%;
         --table-subheader-foreground: 208 32% 88%;
-        --table-frozen: 213 43% 20%;
+        --table-frozen: 212 46% 25%;
+        --table-frozen-stripe: 212 46% 27%;
         --table-stripe: 213 40% 22%;
         --table-hover: 210 42% 29%;
         --table-link: 195 100% 75%;
