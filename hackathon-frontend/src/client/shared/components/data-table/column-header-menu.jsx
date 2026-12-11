@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowDownUp, ArrowUp, ListFilter, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ListFilter, X } from 'lucide-react';
 
 import {
     DropdownMenu,
@@ -66,21 +66,21 @@ export default function ColumnHeaderMenu({
                     type="button"
                     aria-label={iconOnly ? `Filter ${title ?? ''}` : undefined}
                     className={cn(
-                        'inline-flex min-w-0 items-center gap-1 rounded-sm text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80',
+                        'inline-flex min-w-0 items-start gap-1 rounded-sm text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80',
                         iconOnly ? 'w-auto p-0.5' : 'w-full',
                         className,
                     )}
                 >
-                    {!iconOnly && <span className="min-w-0 flex-1 truncate">{title}</span>}
-                    {sortable && (sorted === 'asc'
-                        ? <ArrowUp aria-hidden="true" className="size-3.5 shrink-0" />
-                        : sorted === 'desc'
-                            ? <ArrowDown aria-hidden="true" className="size-3.5 shrink-0" />
-                            : <ArrowDownUp aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />)}
+                    {!iconOnly && (
+                        <span className="min-w-0 flex-1 whitespace-normal break-words">{title}</span>
+                    )}
                     {filter && (
                         <ListFilter
                             aria-hidden="true"
-                            className={cn('size-3.5 shrink-0', active ? 'text-amber-300' : 'opacity-60')}
+                            className={cn(
+                                'mt-0.5 size-3.5 shrink-0',
+                                active ? 'text-amber-300' : 'opacity-60',
+                            )}
                         />
                     )}
                 </button>

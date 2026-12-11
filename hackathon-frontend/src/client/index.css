@@ -9,6 +9,8 @@
         /* Authored column widths are 16px-base design values: the 1/1.125 factor
            cancels the default text scale so the default table keeps its size. */
         --table-zoom: calc(1 / 1.125);
+        /* Column minPx floors track text size; compact density must NOT override this. */
+        --table-text-zoom: calc(1 / 1.125);
         --table-data-row-h: 4rem;
         --table-subheader-h: 4rem;
         --row-clamp: 3;

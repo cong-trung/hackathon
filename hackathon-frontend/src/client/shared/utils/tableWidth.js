@@ -1,9 +1,11 @@
 // Column sizes are expressed in tenths of vw (85 = 8.5vw), so tables scale with the viewport,
-// the font scale and the table zoom. Tables should set `defaultColumn: { minSize: 0 }` so
-// TanStack's default minSize (20) does not clamp narrow columns.
+// the font scale and the table zoom. Pixel floors (`meta.minPx`) follow text size via
+// `--table-text-zoom`, not density zoom, so compact mode does not shrink floors below text width.
+// Tables should set `defaultColumn: { minSize: 0 }` so TanStack's default minSize (20) does not
+// clamp narrow columns.
 export const vw = (tenths) => `calc(${tenths / 10}vw * var(--font-scale, 1) * var(--table-zoom, 1))`;
 
-const px = (value) => `calc(${value}px * var(--font-scale, 1) * var(--table-zoom, 1))`;
+const px = (value) => `calc(${value}px * var(--font-scale, 1) * var(--table-text-zoom, 1))`;
 
 /** Width expression of one column: its vw size, floored by `meta.minPx` when set. */
 export function columnWidth(column) {

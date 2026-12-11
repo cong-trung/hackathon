@@ -14,11 +14,11 @@ import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
     AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
-import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import IconTooltipButton from '@/shared/components/icon-tooltip-button';
 import LinkifiedText from '@/shared/components/linkified-text';
+import { ValueBadges } from '@/shared/components/value-badges';
 import { Skeleton } from '@/shared/components/ui/skeleton';
 import {
     Table,
@@ -79,52 +79,6 @@ function TextCell({ value }) {
     );
 }
 
-// Soft tints for badge values. Light text shade by default; the app's dark themes
-// (midnight, intel-dark) set the `dark` class on <html>, so `dark:` switches to a light shade.
-const BADGE_PALETTE = [
-    'border-sky-500/30 bg-sky-500/10 text-sky-900 dark:text-sky-100',
-    'border-emerald-500/30 bg-emerald-500/10 text-emerald-900 dark:text-emerald-100',
-    'border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-100',
-    'border-violet-500/30 bg-violet-500/10 text-violet-900 dark:text-violet-100',
-    'border-rose-500/30 bg-rose-500/10 text-rose-900 dark:text-rose-100',
-    'border-teal-500/30 bg-teal-500/10 text-teal-900 dark:text-teal-100',
-];
-const NEUTRAL_BADGES = new Set(['All', 'NA', 'Multiple']);
-
-function badgeTint(value) {
-    let hash = 0;
-    for (const char of String(value)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-    return BADGE_PALETTE[hash % BADGE_PALETTE.length];
-}
-
-function BadgesCell({ values, comment }) {
-    return (
-        <div className="flex w-full min-w-0 flex-wrap gap-1">
-            {values?.length ? (
-                values.map((value) => {
-                    const neutral = NEUTRAL_BADGES.has(value);
-                    return (
-                        <Badge
-                            key={value}
-                            variant={neutral ? 'secondary' : 'outline'}
-                            className={`max-w-full whitespace-normal text-left [overflow-wrap:anywhere] ${neutral ? '' : badgeTint(value)}`}
-                        >
-                            {value}
-                        </Badge>
-                    );
-                })
-            ) : (
-                <span className="text-muted-foreground">-</span>
-            )}
-            {values?.includes('Multiple') && comment && (
-                <span className="w-full whitespace-pre-line break-words text-xs text-muted-foreground">
-                    <LinkifiedText text={comment} />
-                </span>
-            )}
-        </div>
-    );
-}
-
 const frozen = {
     actions: 'sticky z-10 bg-table-frozen group-even:bg-table-frozen-stripe group-hover:bg-table-hover',
     nbr: 'sticky z-10 border-r-2 bg-table-frozen shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)] group-even:bg-table-frozen-stripe group-hover:bg-table-hover lg:border-r lg:shadow-none',
@@ -138,7 +92,7 @@ function TextValueCell({ getValue }) {
 
 function ApplicabilityValueCell({ row, getValue, column }) {
     return (
-        <BadgesCell
+        <ValueBadges
             values={getValue()}
             comment={column.id === 'xvi_tool_type' ? row.original.xvi_tool_comment : ''}
         />
@@ -183,12 +137,12 @@ function DefaultCell({ getValue }) {
 }
 
 function columnsFor(showHdmxApPan, fieldOptions = {}) {
-    const text = (key, title, size = 105, minPx) => ({
+    const text = (key, title, size = 105, minPx, { sortable = true } = {}) => ({
         accessorKey: key,
         header: title,
         size,
         cell: TextValueCell,
-        meta: { sortable: true, minPx, filter: { type: 'text', placeholder: 'Contains...' } },
+        meta: { sortable, minPx, filter: { type: 'text', placeholder: 'Contains...' } },
     });
 
     return [
@@ -201,21 +155,21 @@ function columnsFor(showHdmxApPan, fieldOptions = {}) {
         },
         {
             accessorKey: 'nbr',
-            header: 'NBr#',
-            size: 35,
-            meta: { sortable: true, minPx: 64, filter: { type: 'text', placeholder: 'Contains...' } },
+            header: '#',
+            size: 22,
+            meta: { minPx: 40 },
         },
-        text('event_id', 'Event ID', 62, 80),
+        text('event_id', 'Event ID', 72, 96, { sortable: false }),
         text('actionable_item', 'Actionable item', 105, 140),
         {
             accessorKey: 'module',
             header: 'Module',
-            size: 90,
+            size: 70,
             cell: ApplicabilityValueCell,
-            meta: { filter: { type: 'choice', options: toFilterOptions(fieldOptions.module) } },
+            meta: { minPx: 104, filter: { type: 'choice', options: toFilterOptions(fieldOptions.module) } },
         },
-        text('reference', 'Reference', 120),
-        text('description', 'Description', 125),
+        text('reference', 'Reference', 95, 132),
+        text('description', 'Description', 100, 136),
         ...applicability.filter(([key]) => key !== 'hdmx_ap_pan' || showHdmxApPan).map(([key, title]) => ({
             accessorKey: key,
             header: title,
@@ -348,27 +302,36 @@ export default function ActionableItemsPage() {
         <div className="flex min-w-0 flex-col gap-3 md:h-full md:min-h-0 md:overflow-hidden">
             <h1 className="sr-only">Actionable Items</h1>
             {metaQuery.isError && <div role="alert">Could not load modules. <Button variant="outline" onClick={metaQuery.refetch}>Retry</Button></div>}
-            <LazyTabs tabs={tabs} activeKey={selectedModule} urlParam="module" loading={!metaQuery.data}
-                onChange={() => tableState.resetOffset()} renderPanel={() => (<>
-            <div className="flex flex-wrap items-center gap-3">
-                {!isAuthenticated && <Link className="text-sm underline" to={loginPath(location.pathname + location.search)}>Log in to edit</Link>}
-                <div className="ml-auto flex flex-wrap items-center gap-2">
-                    <div className="relative w-full md:w-64">
-                        <SearchIcon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                            ref={searchRef}
-                            type="search"
-                            aria-label="Search action items"
-                            placeholder="Search action items"
-                            value={tableState.search}
-                            onChange={(event) => tableState.setSearch(event.target.value)}
-                            className="pl-9"
-                        />
-                    </div>
-                    {canEdit && <IconTooltipButton label="Add new item" icon={PlusIcon} variant="default" onClick={() => setActiveItem(null)} />}
-                </div>
-                <span className="sr-only" role="status" aria-live="polite">{data?.total ?? 0} action items found</span>
-            </div>
+            <LazyTabs
+                tabs={tabs}
+                activeKey={selectedModule}
+                urlParam="module"
+                loading={!metaQuery.data}
+                onChange={() => tableState.resetOffset()}
+                toolbarStart={!isAuthenticated ? (
+                    <Link className="whitespace-nowrap text-sm underline" to={loginPath(location.pathname + location.search)}>
+                        Log in to edit
+                    </Link>
+                ) : null}
+                toolbarEnd={(
+                    <>
+                        <div className="relative w-64 max-w-[calc(100vw-5rem)]">
+                            <SearchIcon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                            <Input
+                                ref={searchRef}
+                                type="search"
+                                aria-label="Search action items"
+                                placeholder="Search action items"
+                                value={tableState.search}
+                                onChange={(event) => tableState.setSearch(event.target.value)}
+                                className="pl-9"
+                            />
+                        </div>
+                        {canEdit && <IconTooltipButton label="Add new item" icon={PlusIcon} variant="default" onClick={() => setActiveItem(null)} />}
+                    </>
+                )}
+                renderPanel={() => (<>
+            <span className="sr-only" role="status" aria-live="polite">{data?.total ?? 0} action items found</span>
 
             <ActiveFilters
                 filters={tableState.filters}
