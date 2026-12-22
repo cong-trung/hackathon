@@ -44,7 +44,7 @@ The app uses the submitter's email as From when it is known, with the submitter 
 | `QUALITY_MATRIX_SMTP_PASSWORD` | `<secret>` | empty | Secret. Never commit or paste in chat or tickets. |
 | `QUALITY_MATRIX_MAIL_FROM` | `ba-chu-YP@intel.com` | `ba-chu-YP@intel.com` | Sender used when the submitter's email is unknown, and the retry sender. Also the From of the test command. |
 | `QUALITY_MATRIX_MAIL_BCC` | `anh.minh.phan@intel.com` | `anh.minh.phan@intel.com` | Comma-separated addresses always BCC'd on every final-submission email. Addresses outside `QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS` are dropped with a warning; an address already in To is not duplicated. |
-| `QUALITY_MATRIX_MAIL_ADMIN_BCC` | `cong.trung.nguyen@intel.com` | `cong.trung.nguyen@intel.com` | Comma-separated addresses always BCC'd on submission mail (final, edit-final and TI/waiting-ME), together with the email of every active admin in `Auth/Users.csv`. BCC keeps them hidden, so a submitter can never edit or remove them. |
+| `QUALITY_MATRIX_MAIL_ADMIN_BCC` | `cong.trung.nguyen@intel.com,hoang.viet.dang@intel.com` | `cong.trung.nguyen@intel.com,hoang.viet.dang@intel.com` | Comma-separated addresses always BCC'd on submission mail (final, edit-final and TI/waiting-ME), together with the email of every active admin in `Auth/Users.csv`. BCC keeps them hidden, so a submitter can never edit or remove them. |
 | `QUALITY_MATRIX_PUBLIC_URL` | `http://quality-matrix-vnat.intel.com` | `http://localhost:5173` in code; Compose defaults to `http://quality-matrix-vnat.intel.com` | Base URL for review links in emails. |
 | `QUALITY_MATRIX_LOG_LEVEL` | `INFO` | `INFO` | Log level for the app logger. |
 
@@ -60,7 +60,7 @@ QUALITY_MATRIX_SMTP_USERNAME=
 QUALITY_MATRIX_SMTP_PASSWORD=
 QUALITY_MATRIX_MAIL_FROM=ba-chu-YP@intel.com
 QUALITY_MATRIX_MAIL_BCC=anh.minh.phan@intel.com
-QUALITY_MATRIX_MAIL_ADMIN_BCC=cong.trung.nguyen@intel.com
+QUALITY_MATRIX_MAIL_ADMIN_BCC=cong.trung.nguyen@intel.com,hoang.viet.dang@intel.com
 QUALITY_MATRIX_PUBLIC_URL=http://quality-matrix-vnat.intel.com
 QUALITY_MATRIX_LOG_LEVEL=INFO
 ```

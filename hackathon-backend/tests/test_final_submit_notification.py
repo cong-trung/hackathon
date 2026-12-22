@@ -595,6 +595,7 @@ def test_ti_submission_bccs_active_admins(matrix, mail, tmp_path, monkeypatch):
     # One email per distinct owner, each Bcc'ing the admin addresses.
     assert len(mail.sent) == len({OWNER_A.casefold(), OWNER_B.casefold()})
     for message in mail.sent:
+        assert message["Cc"] == "submitter@example.com"
         assert ADMIN_EMAIL in message["Bcc"]
         assert ADMIN_BCC_EXTRA in message["Bcc"]
         assert message["To"] not in message["Bcc"]

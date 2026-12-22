@@ -5,9 +5,9 @@ relay configured the message is logged instead of sent. A final submission sends
 email addressed to every PdO owner and product-group address, Cc'ing the ICMPCS working group
 and BCC'ing QUALITY_MATRIX_MAIL_BCC plus every active admin (and QUALITY_MATRIX_MAIL_ADMIN_BCC)
 so the admin copies stay hidden and cannot be edited away. A waiting-for-ME submission sends
-each PdO owner their own per-module email with the same admin BCC. When every owning ME marks
-their modules reviewed, the TI submitter gets a "ready for final submit" email. An account
-request alerts every active admin.
+each PdO owner their own per-module email, Cc'ing the TI submitter and BCC'ing the same admin
+addresses. When every owning ME marks their modules reviewed, the TI submitter gets a
+"ready for final submit" email. An account request alerts every active admin.
 """
 
 import argparse
@@ -592,9 +592,14 @@ def build_waiting_me_messages(
         message["Subject"] = subject
         message["From"] = sender
         message["To"] = email_address
-        bcc_addresses = [
-            address for address in admin_bcc if address.casefold() != email_address.casefold()
-        ]
+        addressed = {email_address.casefold()}
+        cc_addresses = []
+        if reply_to and reply_to.casefold() not in addressed:
+            cc_addresses.append(reply_to)
+            addressed.add(reply_to.casefold())
+        if cc_addresses:
+            message["Cc"] = ", ".join(cc_addresses)
+        bcc_addresses = [address for address in admin_bcc if address.casefold() not in addressed]
         if bcc_addresses:
             message["Bcc"] = ", ".join(bcc_addresses)
         if reply_to:

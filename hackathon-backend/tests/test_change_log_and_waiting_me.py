@@ -444,6 +444,8 @@ def test_waiting_me_emails_pdo_owner_once_per_address(env):
 
     assert message["From"] == QUALITY_MATRIX_MAIL_FROM
     assert message["Reply-To"] == "admin@example.com"
+    # The TI submitter is copied on the ME mail so they can follow the review.
+    assert message["Cc"] == "admin@example.com"
     assert message["Subject"] == (
         f"[Quality Matrix] admin1 needs ME input for {PRODUCT} ({PRODGROUP3})"
     )

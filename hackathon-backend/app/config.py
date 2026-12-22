@@ -83,7 +83,8 @@ QUALITY_MATRIX_MAIL_CC = tuple(
 QUALITY_MATRIX_MAIL_ADMIN_BCC = tuple(
     address.strip()
     for address in os.getenv(
-        "QUALITY_MATRIX_MAIL_ADMIN_BCC", "cong.trung.nguyen@intel.com"
+        "QUALITY_MATRIX_MAIL_ADMIN_BCC",
+        "cong.trung.nguyen@intel.com,hoang.viet.dang@intel.com",
     ).split(",")
     if address.strip()
 )
