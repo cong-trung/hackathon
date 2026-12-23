@@ -529,7 +529,9 @@ def test_cc_is_skipped_when_it_is_already_a_recipient(matrix, mail, monkeypatch)
     assert response.status_code == 200
 
     assert len(mail.sent) == 1
-    assert mail.sent[0]["Cc"] is None
+    # The configured Cc is skipped because it is already a recipient; the fixed ICMPCS group stays.
+    assert mail.sent[0]["Cc"] == ICM_PCS_CC
+    assert GROUP_EMAIL not in mail.sent[0]["Cc"]
 
 
 def test_cc_outside_allowed_domains_is_dropped(matrix, mail, monkeypatch):
@@ -541,7 +543,41 @@ def test_cc_outside_allowed_domains_is_dropped(matrix, mail, monkeypatch):
     assert response.status_code == 200
 
     assert len(mail.sent) == 1
-    assert mail.sent[0]["Cc"] is None
+    assert mail.sent[0]["Cc"] == ICM_PCS_CC
+    assert "someone@outside.org" not in mail.sent[0]["Cc"]
+
+
+def test_icmpcs_group_keeps_cc_when_configured_cc_is_empty(matrix, mail, monkeypatch):
+    import app.services.notification_service as notification_service
+
+    monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_CC", ())
+    client, _ = matrix
+    preview = client.post(
+        "/pypcs/matrix-submission/mail-preview",
+        json={
+            "selected_modules": MODULES,
+            "cells": _payload("final", OWNERS)["cells"],
+            "product_name": "Notify Product",
+            "prodgroup3": PRODGROUP3,
+        },
+    ).json()
+    assert preview["cc"] == [ICM_PCS_CC]
+
+    response = client.post("/pypcs/matrix-submission", json=_payload("final", OWNERS))
+    assert response.status_code == 200
+    assert mail.sent[0]["Cc"] == ICM_PCS_CC
+    assert ICM_PCS_CC in mail.recipients[0]
+
+
+def test_icmpcs_group_is_always_ccd_even_when_review_clears_cc(matrix, mail):
+    client, _ = matrix
+    body = _payload("final", OWNERS)
+    body["mail_cc"] = []
+    response = client.post("/pypcs/matrix-submission", json=body)
+    assert response.status_code == 200
+    message = mail.sent[0]
+    assert message["Cc"] == ICM_PCS_CC
+    assert ICM_PCS_CC in mail.recipients[0]
 
 
 def _seed_admins(tmp_path, *admins):
@@ -762,7 +798,7 @@ def test_reviewed_to_and_cc_replace_the_derived_lists(matrix, mail):
     assert response.status_code == 200
     message = mail.sent[0]
     assert message["To"] == OWNER_B
-    assert message["Cc"] == GROUP_EMAIL
+    assert message["Cc"] == f"{GROUP_EMAIL}, {ICM_PCS_CC}"
     assert GROUP_EMAIL_2 not in (message["To"] or "")
 
 

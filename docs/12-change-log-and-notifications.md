@@ -39,7 +39,9 @@ transport. Admin BCC addresses are added server-side and are invisible to the su
 - Submission saves append history rows; revisions add `action=revise` with reason
   `Superseded by <new-id>`.
 - Final submit sends one group email to all PdO owners and product-group addresses, not one per
-  recipient. From is always the configured sender; submitter email becomes Reply-To.
+  recipient. From is always the configured sender; submitter email becomes Reply-To. The ICMPCS
+  working group (`vnat.ted.icm.pcs.wg@intel.com`) is always Cc'd: it is fixed like the admin Bcc,
+  so the mail review cannot edit it away and an empty `QUALITY_MATRIX_MAIL_CC` cannot drop it.
 - TI submit (waiting_me) sends one email per PdO owner: To is the owner, Cc is the TI submitter,
   Bcc is the admin list (active admins plus `QUALITY_MATRIX_MAIL_ADMIN_BCC`).
 - Daily expected-completion-date reminder: `due_reminder_service.run_daily_due_reminders(today)`

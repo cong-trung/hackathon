@@ -7,7 +7,7 @@
 
 ## 1. Purpose
 
-Quality Matrix (web app at http://quality-matrix-vnat.intel.com) sends one group email addressed to every product-group DL and PdO owner when a product is final-submitted (all recipients share a single message). Every final-submission email also BCCs the address in `QUALITY_MATRIX_MAIL_BCC` (default `anh.minh.phan@intel.com`).
+Quality Matrix (web app at http://quality-matrix-vnat.intel.com) sends one group email addressed to every product-group DL and PdO owner when a product is final-submitted (all recipients share a single message). Every final-submission email also CCs the ICMPCS working group (`vnat.ted.icm.pcs.wg@intel.com`, always, even if the mail review clears Cc) and BCCs the address in `QUALITY_MATRIX_MAIL_BCC` (default `anh.minh.phan@intel.com`).
 
 Emails use the internal relay `SMTP.intel.com`, port 25. The relay is plain SMTP: no STARTTLS and no login. `docker-compose.yaml` sets this relay by default. IT only needs to confirm the items in section 2.
 
@@ -43,6 +43,7 @@ The app uses the submitter's email as From when it is known, with the submitter 
 | `QUALITY_MATRIX_SMTP_USERNAME` | `<service-account>` | empty | Leave empty if the relay does not require login. If set, the app logs in. |
 | `QUALITY_MATRIX_SMTP_PASSWORD` | `<secret>` | empty | Secret. Never commit or paste in chat or tickets. |
 | `QUALITY_MATRIX_MAIL_FROM` | `ba-chu-YP@intel.com` | `ba-chu-YP@intel.com` | Sender used when the submitter's email is unknown, and the retry sender. Also the From of the test command. |
+| `QUALITY_MATRIX_MAIL_CC` | `vnat.ted.icm.pcs.wg@intel.com` | `vnat.ted.icm.pcs.wg@intel.com` | Cc on final-submission mail. The ICMPCS working group (`vnat.ted.icm.pcs.wg@intel.com`) is always Cc'd by code: the mail review cannot remove it and an empty value cannot drop it. |
 | `QUALITY_MATRIX_MAIL_BCC` | `anh.minh.phan@intel.com` | `anh.minh.phan@intel.com` | Comma-separated addresses always BCC'd on every final-submission email. Addresses outside `QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS` are dropped with a warning; an address already in To is not duplicated. |
 | `QUALITY_MATRIX_MAIL_ADMIN_BCC` | `cong.trung.nguyen@intel.com,hoang.viet.dang@intel.com` | `cong.trung.nguyen@intel.com,hoang.viet.dang@intel.com` | Comma-separated addresses always BCC'd on submission mail (final, edit-final and TI/waiting-ME), together with the email of every active admin in `Auth/Users.csv`. BCC keeps them hidden, so a submitter can never edit or remove them. |
 | `QUALITY_MATRIX_PUBLIC_URL` | `http://quality-matrix-vnat.intel.com` | `http://localhost:5173` in code; Compose defaults to `http://quality-matrix-vnat.intel.com` | Base URL for review links in emails. |

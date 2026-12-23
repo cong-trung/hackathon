@@ -55,6 +55,10 @@ SMTP_TIMEOUT_SECONDS = 20
 # reachable, so a single attempt can time out. Retry a few times before giving up.
 SMTP_SEND_ATTEMPTS = 3
 SMTP_RETRY_DELAY_SECONDS = 3
+# The ICMPCS working group always receives the final-submission mail on Cc. It is fixed like
+# the admin Bcc: the mail review cannot edit it away and an empty QUALITY_MATRIX_MAIL_CC
+# cannot drop it.
+ICMPCS_GROUP_EMAIL = "vnat.ted.icm.pcs.wg@intel.com"
 
 # Every submission mail attempt is recorded here so a trigger can be checked from the data.
 MAIL_LOG_FILE = "Auth/MailLog.csv"
@@ -209,7 +213,8 @@ def build_final_submission_message(
     """One group message addressed to every recipient, with the configured Cc/BCCs. None when no recipients.
 
     ``reviewed_to``/``reviewed_cc`` carry the lists approved in the mandatory mail review; they
-    replace the derived PdO owner / group list and the configured Cc. Admin copies always ride Bcc.
+    replace the derived PdO owner / group list and the configured Cc. The ICMPCS working group
+    is always added on Cc, and admin copies always ride Bcc.
     """
     if reviewed_to is not None:
         to_addresses = [address.strip() for address in reviewed_to if address.strip()]
@@ -262,12 +267,19 @@ def build_final_submission_message(
     message["Subject"] = subject
     message["From"] = sender
     message["To"] = ", ".join(to_addresses)
-    if reviewed_cc is not None:
-        cc_addresses = _configured_addresses(
-            [address.strip() for address in reviewed_cc if address.strip()], to_addresses, "Cc"
-        )
-    else:
-        cc_addresses = collect_cc_addresses(exclude=to_addresses)
+    reviewed = (
+        [address.strip() for address in reviewed_cc if address.strip()]
+        if reviewed_cc is not None
+        else []
+    )
+    # The ICMPCS working group always rides Cc on a final-submission mail (fixed, like the
+    # admin Bcc): the mail review cannot edit it away and an empty QUALITY_MATRIX_MAIL_CC
+    # cannot drop it.
+    cc_addresses = _configured_addresses(
+        [*reviewed, ICMPCS_GROUP_EMAIL, *QUALITY_MATRIX_MAIL_CC],
+        to_addresses,
+        "Cc",
+    )
     if cc_addresses:
         message["Cc"] = ", ".join(cc_addresses)
     bcc_addresses = collect_bcc_addresses(exclude=[*to_addresses, *cc_addresses])

@@ -2114,6 +2114,9 @@ export default function PYPCSMatrixSubmission({
                                         value={mailReview.ccDraft}
                                         onChange={(event) => setMailReview((current) => ({ ...current, ccDraft: event.target.value, error: '' }))}
                                     />
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                        The ICMPCS working group (vnat.ted.icm.pcs.wg@intel.com) is always copied.
+                                    </p>
                                 </div>
                                 <div>
                                     <span className="text-sm font-medium">Bcc (fixed)</span>
