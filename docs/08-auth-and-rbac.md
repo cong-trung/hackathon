@@ -41,8 +41,9 @@ or delete action items.
 - `GET /admin/changes`, `/stats`, and `/export.csv` expose the change log.
 - Tokens are signed with `QUALITY_MATRIX_AUTH_SECRET` (>= 32 chars); unset generates a random
   per-process secret and warns, invalidating tokens on restart.
-- ME and Quality Rep accounts need an email before approval or assignment; ownership checks use
-  that email against the module `pdo_owner` cell.
+- Every account request needs an email (`422 email_required` when blank); ME and Quality Rep
+  accounts need one before approval or assignment, and ownership checks use that email against
+  the module `pdo_owner` cell.
 
 ## 4. Procedure (Ordered Steps to Change This)
 

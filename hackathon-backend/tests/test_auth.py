@@ -79,6 +79,22 @@ def test_request_approval_and_login():
         assert "password_hash" not in signed_in.json()["user"]
 
 
+def test_request_account_requires_an_email():
+    shutil.rmtree(TEST_DATA_DIR, ignore_errors=True)
+    with TestClient(app) as client:
+        for email in (None, "", "   "):
+            payload = {
+                "username": "noemailuser",
+                "display_name": "No Email User",
+                "password": "a-secure-password",
+            }
+            if email is not None:
+                payload["email"] = email
+            response = client.post("/auth/request-account", json=payload)
+            assert response.status_code == 422
+            assert response.json()["detail"]["code"] == "email_required"
+
+
 @pytest.mark.parametrize("email", ["=formula@example.com", "\nuser@example.com"])
 def test_email_formula_prefix_or_control_character_is_rejected(email):
     shutil.rmtree(TEST_DATA_DIR, ignore_errors=True)
@@ -139,6 +155,7 @@ def test_per_ip_and_user_login_throttles_are_independent(monkeypatch):
                 json={
                     "username": username,
                     "display_name": username,
+                    "email": f"{username}@example.com",
                     "password": "a-secure-password",
                 },
             )
@@ -242,6 +259,7 @@ def test_final_submission_changes_require_ti_or_admin():
             json={
                 "username": "matrixeditor",
                 "display_name": "Matrix Editor",
+                "email": "matrixeditor@example.com",
                 "password": "editor-password",
             },
         )
@@ -348,7 +366,8 @@ NEW_PASSWORD = "another-secure-password"
 def create_editor(client, username, password=OLD_PASSWORD):
     requested = client.post(
         "/auth/request-account",
-        json={"username": username, "display_name": username, "password": password},
+        json={"username": username, "display_name": username,
+              "email": f"{username}@example.com", "password": password},
     )
     assert requested.status_code == 201
     approved = client.post(

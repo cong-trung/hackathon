@@ -33,6 +33,7 @@ export function authErrorMessage(error) {
         invalid_username: 'Use 3-32 lowercase letters, numbers, dots, underscores or hyphens.',
         invalid_display_name: 'Enter a valid display name without | or leading =, +, - or @.',
         invalid_email: 'Enter a valid email address.',
+        email_required: 'Enter your email address.',
         username_taken: 'That username is already taken.',
         invalid_credentials: 'Incorrect username or password.',
         account_pending: 'Your account is awaiting admin approval.',

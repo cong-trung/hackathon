@@ -30,6 +30,7 @@ view-only session.
    `QUALITY_MATRIX_TOKEN_TTL_HOURS`, default 12).
 2. `GET /auth/me` returns identity plus permission flags; 401 when signed out is expected.
 3. `POST /auth/request-account` creates a `pending` row; an admin later approves with a role.
+   Email is required (`422 email_required` when blank or missing).
 4. `POST /auth/guest` creates a view-only session.
 5. `POST /auth/change-password` rotates the hash after verifying the current password.
 

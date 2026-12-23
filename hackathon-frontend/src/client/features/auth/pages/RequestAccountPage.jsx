@@ -14,7 +14,7 @@ const schema = z.object({
         .regex(/^[a-z0-9._-]+$/, 'Use lowercase letters, numbers, dots, underscores or hyphens.'),
     display_name: z.string().trim().min(1, 'Enter your name.').max(80)
         .refine((value) => !/^[=+\-@]/.test(value) && !value.includes('|'), 'Name cannot start with =, +, - or @ or contain |.'),
-    email: z.union([z.literal(''), z.email().max(254)]),
+    email: z.string().trim().min(1, 'Enter your email address.').pipe(z.email('Enter a valid email address.').max(254)),
     password: z.string().min(8, 'Use at least 8 characters.').max(128),
     confirm: z.string(),
 }).refine((values) => values.password === values.confirm, {
@@ -33,7 +33,7 @@ export default function RequestAccountPage() {
         setError('');
         try {
             await requestAccount({ username: values.username, display_name: values.display_name,
-                password: values.password, ...(values.email ? { email: values.email } : {}) }).unwrap();
+                email: values.email, password: values.password }).unwrap();
             setComplete(true);
         } catch (failure) {
             setError(authErrorMessage(failure));
@@ -52,7 +52,7 @@ export default function RequestAccountPage() {
                 <Form {...form}><form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                     {[
                         ['username', 'Username', 'username'], ['display_name', 'Display name', 'name'],
-                        ['email', 'Email (optional)', 'email'], ['password', 'Password', 'new-password'],
+                        ['email', 'Email', 'email'], ['password', 'Password', 'new-password'],
                         ['confirm', 'Confirm password', 'new-password'],
                     ].map(([name, label, autoComplete]) =>
                         <FormField key={name} control={form.control} name={name} render={({ field }) =>

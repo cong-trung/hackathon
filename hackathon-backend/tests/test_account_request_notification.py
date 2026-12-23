@@ -163,15 +163,11 @@ def test_request_account_emails_every_active_admin(env, mail):
     assert rows[-1]["role"] == "viewer"
 
 
-def test_request_without_email_still_notifies_admins(env, mail):
+def test_request_without_email_is_rejected_and_sends_no_mail(env, mail):
     response = _request(env.client, username="noemail", email="")
-    assert response.status_code == 201, response.text
-
-    assert len(mail.sent) == 1
-    message = mail.sent[0]
-    assert message["To"] == ADMIN_EMAIL
-    assert message["Reply-To"] is None
-    assert "Email: not provided" in _plain(message)
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "email_required"
+    assert mail.sent == []
 
 
 def test_duplicate_request_is_rejected_and_sends_no_second_email(env, mail):

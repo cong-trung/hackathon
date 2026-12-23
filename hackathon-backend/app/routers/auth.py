@@ -166,6 +166,14 @@ def request_account(payload: AccountRequest, background_tasks: BackgroundTasks):
     username = validate_username(payload.username)
     display_name = validate_display_name(payload.display_name)
     email = validate_email(payload.email or "")
+    if not email:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "email_required",
+                "message": "Email is required to request an account.",
+            },
+        )
     password_hash = hash_password(payload.password)
     with locked_files(USER_FILE):
         rows = _read_csv(USER_FILE, USER_HEADERS)

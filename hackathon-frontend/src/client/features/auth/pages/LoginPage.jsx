@@ -26,7 +26,7 @@ const requestSchema = z.object({
         .regex(/^[a-z0-9._-]+$/, 'Use lowercase letters, numbers, dots, underscores or hyphens.'),
     display_name: z.string().trim().min(1, 'Enter your name.').max(80)
         .refine((value) => !/^[=+\-@]/.test(value) && !value.includes('|'), 'Name cannot start with =, +, - or @ or contain |.'),
-    email: z.union([z.literal(''), z.email().max(254)]),
+    email: z.string().trim().min(1, 'Enter your email address.').pipe(z.email('Enter a valid email address.').max(254)),
     password: z.string().min(8, 'Use at least 8 characters.').max(128),
     confirm: z.string(),
 }).refine((values) => values.password === values.confirm, {
@@ -144,8 +144,8 @@ export default function LoginPage() {
             await requestAccount({
                 username: values.username,
                 display_name: values.display_name,
+                email: values.email,
                 password: values.password,
-                ...(values.email ? { email: values.email } : {}),
             }).unwrap();
             setComplete(true);
         } catch (failure) {
@@ -247,7 +247,7 @@ export default function LoginPage() {
                                             <form onSubmit={requestForm.handleSubmit(onRequest)} className="space-y-2.5" noValidate>
                                                 <AuthField form={requestForm} name="username" label="Username" placeholder="Your username" autoComplete="username" icon={UserRound} inputRef={requestFirstRef} />
                                                 <AuthField form={requestForm} name="display_name" label="Display name" placeholder="Your full name" autoComplete="name" icon={UserRound} />
-                                                <AuthField form={requestForm} name="email" label="Email (optional)" placeholder="Your email (optional)" type="email" autoComplete="email" icon={AtSign} />
+                                                <AuthField form={requestForm} name="email" label="Email" placeholder="Your email" type="email" autoComplete="email" icon={AtSign} />
                                                 <AuthField form={requestForm} name="password" label="Password" placeholder="Your password" type="password" autoComplete="new-password" icon={LockKeyhole} />
                                                 <AuthField form={requestForm} name="confirm" label="Confirm password" placeholder="Confirm password" type="password" autoComplete="new-password" icon={LockKeyhole} />
                                                 {requestError && <p role="alert" className="text-sm text-[#ffb4ad]">{requestError}</p>}
