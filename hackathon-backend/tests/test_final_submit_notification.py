@@ -98,6 +98,7 @@ def mail(monkeypatch):
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", (BCC,))
     # Existing tests assert the ICMPCS Cc / fixed BCC alone; the admin BCC has its own tests.
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_ADMIN_BCC", ())
+    monkeypatch.setattr(notification_service, "ALWAYS_ADMIN_BCC", ())
     # Retries are real in production but pointless in tests: do not sleep between attempts.
     monkeypatch.setattr(notification_service, "SMTP_RETRY_DELAY_SECONDS", 0)
     return FakeSMTP
@@ -340,6 +341,7 @@ def test_final_message_lists_configured_bcc_addresses(monkeypatch):
         notification_service, "QUALITY_MATRIX_MAIL_BCC", ("anh.minh.phan@intel.com", "second@intel.com")
     )
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_ADMIN_BCC", ())
+    monkeypatch.setattr(notification_service, "ALWAYS_ADMIN_BCC", ())
     # No user file in this unit test: the admin BCC lookup must not read the developer's copy.
     monkeypatch.setattr(notification_service, "read_generic_csv", lambda *_args, **_kwargs: [])
     message = _build()
@@ -351,6 +353,7 @@ def test_final_message_drops_bcc_already_addressed_in_to(monkeypatch):
 
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", ("a@intel.com",))
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_ADMIN_BCC", ())
+    monkeypatch.setattr(notification_service, "ALWAYS_ADMIN_BCC", ())
     monkeypatch.setattr(notification_service, "read_generic_csv", lambda *_args, **_kwargs: [])
     message = _build(recipients={"a@intel.com": ("a@intel.com", ["HDMx"])})
     assert message["To"] == "a@intel.com"
@@ -596,6 +599,25 @@ def _seed_admins(tmp_path, *admins):
         ]
     ]
     _write_csv(tmp_path / "data" / "Auth" / "Users.csv", rows, USER_HEADERS)
+
+
+def test_final_submission_always_bccs_the_fixed_admin_addresses(matrix, mail, monkeypatch):
+    import app.services.notification_service as notification_service
+
+    # The mail fixture clears the configured admin BCC list; the fixed pair must still ride Bcc.
+    monkeypatch.setattr(
+        notification_service,
+        "ALWAYS_ADMIN_BCC",
+        ("cong.trung.nguyen@intel.com", "hoang.viet.dang@intel.com"),
+    )
+    client, _ = matrix
+    response = client.post("/pypcs/matrix-submission", json=_payload("final", {"STHI": OWNER_B}))
+    assert response.status_code == 200
+
+    message = mail.sent[0]
+    assert "cong.trung.nguyen@intel.com" in message["Bcc"]
+    assert "hoang.viet.dang@intel.com" in message["Bcc"]
+    assert "cong.trung.nguyen@intel.com" in mail.recipients[0]
 
 
 def test_final_submission_bccs_active_admins_and_the_extra_address(matrix, mail, tmp_path, monkeypatch):

@@ -143,6 +143,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", (BCC,))
     # The admin BCC has its own coverage; keep these tests about the fixed BCC list.
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_ADMIN_BCC", ())
+    monkeypatch.setattr(notification_service, "ALWAYS_ADMIN_BCC", ())
     monkeypatch.setattr(notification_service, "read_generic_csv", lambda *_args, **_kwargs: [])
     pypcs_service._canonical_module_keys.cache_clear()
 

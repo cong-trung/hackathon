@@ -59,6 +59,12 @@ SMTP_RETRY_DELAY_SECONDS = 3
 # the admin Bcc: the mail review cannot edit it away and an empty QUALITY_MATRIX_MAIL_CC
 # cannot drop it.
 ICMPCS_GROUP_EMAIL = "vnat.ted.icm.pcs.wg@intel.com"
+# Always Bcc'd on every outbound mail (final, waiting-ME, ME-review, timeline, account request,
+# change watch), even when the deployment env overrides QUALITY_MATRIX_MAIL_ADMIN_BCC.
+ALWAYS_ADMIN_BCC = (
+    "cong.trung.nguyen@intel.com",
+    "hoang.viet.dang@intel.com",
+)
 
 # Every submission mail attempt is recorded here so a trigger can be checked from the data.
 MAIL_LOG_FILE = "Auth/MailLog.csv"
@@ -181,10 +187,12 @@ def collect_cc_addresses(exclude: Iterable[str] = ()) -> list[str]:
 
 
 def collect_admin_bcc_addresses(exclude: Iterable[str] = ()) -> list[str]:
-    """Active admin emails plus QUALITY_MATRIX_MAIL_ADMIN_BCC, minus any existing recipient.
+    """Active admin emails plus the configured and fixed admin BCCs, minus existing recipients.
 
     Admins are read from ``Auth/Users.csv`` at send time because the list changes as accounts
     are approved or disabled; a missing or unreadable file only drops the admin addresses.
+    ``ALWAYS_ADMIN_BCC`` is fixed so those addresses stay copied even when the deployment env
+    overrides QUALITY_MATRIX_MAIL_ADMIN_BCC.
     """
     try:
         admin_emails = collect_admin_addresses(read_generic_csv("Auth/Users.csv"))
@@ -194,7 +202,7 @@ def collect_admin_bcc_addresses(exclude: Iterable[str] = ()) -> list[str]:
         )
         admin_emails = []
     return _configured_addresses(
-        [*admin_emails, *QUALITY_MATRIX_MAIL_ADMIN_BCC], exclude, "BCC"
+        [*admin_emails, *QUALITY_MATRIX_MAIL_ADMIN_BCC, *ALWAYS_ADMIN_BCC], exclude, "BCC"
     )
 
 
@@ -876,6 +884,9 @@ def build_account_request_message(
     message["To"] = ", ".join(admins)
     if reply_to:
         message["Reply-To"] = reply_to
+    bcc_addresses = collect_admin_bcc_addresses(exclude=admins)
+    if bcc_addresses:
+        message["Bcc"] = ", ".join(bcc_addresses)
     message.set_content(text_body)
     message.add_alternative(html_body, subtype="html")
     return message
@@ -979,6 +990,9 @@ def build_watch_message(
     message["Subject"] = subject
     message["From"] = QUALITY_MATRIX_MAIL_FROM
     message["To"] = recipient
+    bcc_addresses = collect_admin_bcc_addresses(exclude=[recipient])
+    if bcc_addresses:
+        message["Bcc"] = ", ".join(bcc_addresses)
     message.set_content(text_body)
     message.add_alternative(html_body, subtype="html")
     return message

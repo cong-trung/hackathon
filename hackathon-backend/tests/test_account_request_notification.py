@@ -85,6 +85,7 @@ def _build(tmp_path, monkeypatch, users):
     import app.auth as auth
     import app.config as config
     import app.io.concurrency as concurrency
+    import app.io.generic_csv as generic_csv
     import app.routers.auth as auth_router
     from app.main import app
 
@@ -93,6 +94,7 @@ def _build(tmp_path, monkeypatch, users):
 
     monkeypatch.setattr(config, "DATA_DIR", data_dir)
     monkeypatch.setattr(concurrency, "DATA_DIR", data_dir)
+    monkeypatch.setattr(generic_csv, "DATA_DIR", data_dir)
     monkeypatch.setattr(auth, "USER_FILE", user_file)
     monkeypatch.setattr(auth, "AUDIT_FILE", data_dir / "Auth" / "AuditLog.csv")
     monkeypatch.setattr(auth_router, "USER_FILE", user_file, raising=False)
@@ -147,7 +149,10 @@ def test_request_account_emails_every_active_admin(env, mail):
     assert message["To"] == ADMIN_EMAIL
     assert message["From"] == QUALITY_MATRIX_MAIL_FROM
     assert message["Reply-To"] == REQUESTER_EMAIL
-    assert message["Bcc"] is None
+    # The fixed admin Bcc list rides every mail, including account requests.
+    assert message["Bcc"] == "cong.trung.nguyen@intel.com, hoang.viet.dang@intel.com"
+    assert "cong.trung.nguyen@intel.com" in mail.recipients[0]
+    assert "hoang.viet.dang@intel.com" in mail.recipients[0]
     assert message["Subject"].startswith("Quality Matrix account request")
     assert "New User (newuser)" in message["Subject"]
 

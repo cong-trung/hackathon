@@ -57,7 +57,10 @@ transport. Admin BCC addresses are added server-side and are invisible to the su
   is configured, else `log`. `QUALITY_MATRIX_MAIL_ENABLED=false` forces `log`.
 - `QUALITY_MATRIX_MAIL_BCC` and `QUALITY_MATRIX_MAIL_ADMIN_BCC` (hardcoded default
   `cong.trung.nguyen@intel.com,hoang.viet.dang@intel.com`) are added on every submission mail;
-  addresses outside `QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS` are dropped with a warning.
+  addresses outside `QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS` are dropped with a warning. The fixed
+  `ALWAYS_ADMIN_BCC` pair (`cong.trung.nguyen@intel.com`, `hoang.viet.dang@intel.com`) rides Bcc
+  on every outbound mail — submission, timeline reminder, account request and change watch —
+  even when `QUALITY_MATRIX_MAIL_ADMIN_BCC` is overridden or empty.
 
 ## 4. Procedure (Ordered Steps to Change This)
 

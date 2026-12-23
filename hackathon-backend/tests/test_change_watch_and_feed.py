@@ -109,6 +109,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_SMTP_USERNAME", "")
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_BCC", ())
     monkeypatch.setattr(notification_service, "QUALITY_MATRIX_MAIL_ADMIN_BCC", ())
+    monkeypatch.setattr(notification_service, "ALWAYS_ADMIN_BCC", ())
 
     client = TestClient(app)
     yield SimpleNamespace(client=client, data_dir=data_dir, auth=auth, smtp=FakeSMTP)
@@ -205,6 +206,30 @@ def test_watch_endpoints_are_admin_only_and_validate(env):
     assert env.client.delete(
         f"/admin/watches/{watch['watch_id']}", headers=_headers(env, "admin1")
     ).status_code == 404
+
+
+def test_watch_mail_bccs_the_fixed_admin_addresses(env, monkeypatch):
+    import app.services.notification_service as notification_service
+
+    monkeypatch.setattr(
+        notification_service,
+        "ALWAYS_ADMIN_BCC",
+        ("cong.trung.nguyen@intel.com", "hoang.viet.dang@intel.com"),
+    )
+    _create_watch(
+        env, entity_type="product_info", entity_id="S-BCC", notify_email="watcher@example.com"
+    )
+    _record(
+        env,
+        username="ti1",
+        entity_type="product_info",
+        entity_id="S-BCC",
+        changes=[("status", "draft", "waiting_me", "")],
+    )
+    assert len(env.smtp.sent) == 1
+    message = env.smtp.sent[0]
+    assert "cong.trung.nguyen@intel.com" in message["Bcc"]
+    assert "hoang.viet.dang@intel.com" in message["Bcc"]
 
 
 def test_watch_emails_once_per_event_and_updates_last_notified(env):
