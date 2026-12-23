@@ -6,13 +6,18 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+import asyncio
+
 from app.config import (
     ALLOWED_ORIGINS,
     DATA_DIR,
+    QUALITY_MATRIX_DUE_REMINDER_CHECK_INTERVAL_SECONDS,
+    QUALITY_MATRIX_DUE_REMINDER_ENABLED,
     QUALITY_MATRIX_MAIL_TRANSPORT,
     QUALITY_MATRIX_SMTP_HOST,
     QUALITY_MATRIX_SMTP_PORT,
 )
+from app.services.due_reminder_service import run_daily_due_reminders
 from app.auth import bootstrap_admin, record_audit
 
 # Uvicorn configures only its own loggers, so give the app package a handler.
@@ -101,6 +106,40 @@ app.add_middleware(
 @app.on_event("startup")
 def initialize_auth_store():
     bootstrap_admin()
+
+
+_due_reminder_task: "asyncio.Task | None" = None
+
+
+async def _due_reminder_loop() -> None:
+    """Hourly tick: run the daily due reminders (dedupe keeps one mail per ticket per day)."""
+    # Brief initial delay avoids running during fast startup/shutdown cycles.
+    await asyncio.sleep(30)
+    while True:
+        try:
+            await asyncio.to_thread(run_daily_due_reminders)
+        except Exception:
+            _mail_logger.exception("Daily due-reminder pass failed.")
+        await asyncio.sleep(QUALITY_MATRIX_DUE_REMINDER_CHECK_INTERVAL_SECONDS)
+
+
+@app.on_event("startup")
+async def start_due_reminder_loop():
+    global _due_reminder_task
+    if not QUALITY_MATRIX_DUE_REMINDER_ENABLED:
+        return
+    if _due_reminder_task is not None and not _due_reminder_task.done():
+        return
+    _due_reminder_task = asyncio.create_task(_due_reminder_loop())
+
+
+@app.on_event("shutdown")
+async def stop_due_reminder_loop():
+    global _due_reminder_task
+    if _due_reminder_task is None:
+        return
+    _due_reminder_task.cancel()
+    _due_reminder_task = None
 
 
 @app.middleware("http")

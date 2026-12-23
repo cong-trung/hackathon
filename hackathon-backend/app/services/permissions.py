@@ -91,7 +91,9 @@ def submission_permissions(
     """Permission block for one submission (see GET /pypcs/submissions[/id]).
 
     can_submit_ti is true for TI/admin while the submission is draft (or new), so the TI
-    part can be sent to waiting_me. can_final stays TI/admin and is not final.
+    part can be sent to waiting_me. can_final stays TI/admin for every status.
+    TI and admin may both edit a final ticket, which saves a linked revision; deleting a
+    final ticket stays admin-only (can_delete).
     can_me_review lets an owning ME (or an admin on their behalf) mark modules reviewed
     while the ticket is waiting_me; me_review_modules lists the modules they may mark.
     """
@@ -100,13 +102,13 @@ def submission_permissions(
     is_final = status_key == "final"
     is_waiting_me = status_key == "waiting_me"
     can_submit_ti = role in {ROLE_ADMIN, ROLE_TI} and status_key in {"draft", "new"}
-    if role == ROLE_ADMIN or (role == ROLE_TI and not is_final):
+    if role in {ROLE_ADMIN, ROLE_TI}:
         is_admin = role == ROLE_ADMIN
         return {
             "can_edit": True,
             "can_final": True,
             "can_submit_ti": can_submit_ti,
-            "can_delete": True,
+            "can_delete": is_admin or not is_final,
             "can_me_review": is_admin and is_waiting_me,
             "me_review_modules": "all" if is_admin and is_waiting_me else [],
             "editable_modules": "all",

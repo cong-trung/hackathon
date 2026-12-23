@@ -124,9 +124,15 @@ npm run dev
   new ticket ID. The form shows a `Rev of <id>` chip once a ticket has `previous_id`, appends
   `(revision of <id>)` to the save message, and keeps editing the new ticket automatically because it
   follows `result.submission_id` from the save response.
-- The Review Submissions list and detail sheet show a `Superseded` badge and a `Superseded by` line when
+- The Review Submissions list and the full-width submission detail view (`/product-info?detail=<id>`) show a `Superseded` badge and a `Superseded by` line when
   `superseded_by` is set, and a `Rev of <id>` badge when `previous_id` is set (both fields come from the
   `/pypcs/submissions` list and detail endpoints).
+- The detail view renders a `General info` section from `detail.general_info` (all shared answers,
+  including `implementation_stage` and `expected_completion_date`); the matrix below skips
+  general-info rows unless they vary by module. TI and admin both get `Edit (revise)` on final
+  tickets (`can_edit`); deleting a final ticket stays admin-only.
+- TP name validation mirrors the backend: letters, digits, and `%` only in every module, 7-character
+  minimum only for `HDMx_Class`.
 
 ## Existing Instruction Sources
 

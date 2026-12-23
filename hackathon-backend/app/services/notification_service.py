@@ -42,6 +42,7 @@ from app.config import (
 )
 from app.io.csv_excel import value_to_str
 from app.io.generic_csv import append_rows_to_csv, read_generic_csv
+from app.services import change_log
 from app.services.pypcs_service import canonical_module_key
 from app.services.product_action_matrix_service import _group_for_module, _module_catalog
 
@@ -352,11 +353,13 @@ def _log_mail_event(
     transport: str = "",
     status: str,
     error: str = "",
+    logged_at: str | None = None,
 ) -> None:
     """Append one row to Auth/MailLog.csv so a mail attempt is visible in the data. Never raises."""
     try:
         row = {
-            "logged_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+            "logged_at": logged_at
+            or datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
             "event": event,
             "submission_id": submission_id,
             "subject": value_to_str(message["Subject"]) if message is not None else "",
@@ -910,6 +913,248 @@ def notify_account_request(
             message["To"],
             transport,
         )
+
+
+WATCH_EMAIL_SIGNATURE = "Quality Matrix change watch"
+
+
+def build_watch_message(
+    *, watch: Mapping[str, str], event: Mapping[str, object]
+) -> EmailMessage | None:
+    """One watch email for one change event; None when the recipient is unusable."""
+    recipient = _recipient_address(value_to_str(watch.get("notify_email", "")))
+    if not recipient:
+        logger.warning(
+            "Skipping change-watch %s: recipient %r is not in QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS.",
+            value_to_str(watch.get("watch_id", "")),
+            value_to_str(watch.get("notify_email", "")),
+        )
+        return None
+    title = change_log.event_title(event)
+    subject = f"[{WATCH_EMAIL_SIGNATURE}] {title}"
+    lines = change_log.event_summary_lines(event)
+    activity_url = f"{QUALITY_MATRIX_PUBLIC_URL}/admin/users?tab=activity"
+    recorded_at = value_to_str(event.get("changed_at", ""))
+    entity = (
+        f"{value_to_str(event.get('entity_type', ''))} "
+        f"{value_to_str(event.get('entity_id', ''))}"
+    ).strip()
+    text_body = "\n".join(
+        [
+            "A change matching your Quality Matrix watch rule was recorded.",
+            "",
+            f"Event: {title}",
+            f"Recorded at: {recorded_at}",
+            f"Entity: {entity}",
+            "",
+            "Changes:",
+            *[f"  - {line}" for line in lines],
+            "",
+            f"Review the activity at: {activity_url}",
+            "",
+        ]
+    )
+    items_html = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
+    html_body = (
+        "<p>A change matching your Quality Matrix watch rule was recorded.</p>"
+        f"<p><strong>{html.escape(title)}</strong><br>"
+        f"Recorded at {html.escape(recorded_at)}</p>"
+        f"<ul>{items_html}</ul>"
+        f'<p>Review the activity at: <a href="{html.escape(activity_url, quote=True)}">'
+        f"{html.escape(activity_url)}</a></p>"
+    )
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = QUALITY_MATRIX_MAIL_FROM
+    message["To"] = recipient
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    return message
+
+
+def notify_watch_event(
+    *, watch: Mapping[str, str], event: Mapping[str, object]
+) -> str | None:
+    """Send one change-watch email; returns the transport used, or None. Never raises."""
+    try:
+        message = build_watch_message(watch=watch, event=event)
+    except Exception:
+        logger.exception(
+            "Could not build the change-watch notification for %s.",
+            watch.get("watch_id", ""),
+        )
+        return None
+    if message is None:
+        return None
+    try:
+        transport = _deliver(message)
+    except Exception as exc:
+        _log_mail_event(
+            event="change_watch",
+            message=message,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT,
+            status="failed",
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        logger.exception(
+            "Failed to send the change-watch notification for %s.",
+            watch.get("watch_id", ""),
+        )
+        return None
+    _log_mail_event(
+        event="change_watch", message=message, transport=transport, status="sent"
+    )
+    if transport != "log":
+        logger.info(
+            "Sent change-watch notification %s to %s via %s.",
+            watch.get("watch_id", ""),
+            message["To"],
+            transport,
+        )
+    return transport
+
+
+TIMELINE_DUE_EVENT = "timeline_due"
+
+
+def build_timeline_due_message(
+    *,
+    to_addresses: Iterable[str],
+    submission_id: str,
+    product_name: str,
+    prodgroup3: str,
+    implementation_stage: str,
+    expected_completion_date: str,
+    days_remaining: int,
+    status: str,
+) -> EmailMessage | None:
+    """One "expected completion date is due" reminder; None when no recipient is usable."""
+    recipients: list[str] = []
+    seen: set[str] = set()
+    for raw in to_addresses:
+        email = _recipient_address(value_to_str(raw))
+        if not email or email.casefold() in seen:
+            continue
+        seen.add(email.casefold())
+        recipients.append(email)
+    if not recipients:
+        return None
+
+    days_phrase = "today" if days_remaining <= 0 else f"in {days_remaining} day(s)"
+    subject = (
+        f"[Quality Matrix] Implementation timeline due {days_phrase} - "
+        f"{product_name or 'Untitled'} ({prodgroup3 or 'n/a'})"
+    )
+    detail_url = (
+        f"{QUALITY_MATRIX_PUBLIC_URL}/product-info?detail={quote(submission_id, safe='')}"
+    )
+    lines = [
+        "The expected completion date of this Quality Matrix submission is due soon.",
+        "",
+        f"Product: {product_name or '-'}",
+        f"ProdGroup3: {prodgroup3 or '-'}",
+        f"Implementation stage: {implementation_stage or '-'}",
+        f"Expected completion date: {expected_completion_date}",
+        f"Days remaining: {days_remaining}",
+        f"Status: {status or '-'}",
+        "",
+        f"Open the submission: {detail_url}",
+        "",
+    ]
+    text_body = "\n".join(lines)
+    rows_html = "".join(
+        f"<tr><th align=\"left\">{html.escape(label)}</th><td>{html.escape(value or '-')}</td></tr>"
+        for label, value in (
+            ("Product", product_name),
+            ("ProdGroup3", prodgroup3),
+            ("Implementation stage", implementation_stage),
+            ("Expected completion date", expected_completion_date),
+            ("Days remaining", str(days_remaining)),
+            ("Status", status),
+        )
+    )
+    html_body = (
+        "<p>The expected completion date of this Quality Matrix submission is due soon.</p>"
+        f"<table>{rows_html}</table>"
+        f'<p><a href="{html.escape(detail_url, quote=True)}">Open the submission</a></p>'
+    )
+
+    bcc = collect_bcc_addresses(exclude=recipients)
+    bcc += collect_admin_bcc_addresses(exclude=[*recipients, *bcc])
+
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = QUALITY_MATRIX_MAIL_FROM
+    message["To"] = ", ".join(recipients)
+    if bcc:
+        message["Bcc"] = ", ".join(bcc)
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    return message
+
+
+def notify_timeline_due(
+    *,
+    submission_id: str,
+    cells: list[dict[str, str]],
+    selected_modules: list[str],
+    product_name: str,
+    prodgroup3: str,
+    implementation_stage: str,
+    expected_completion_date: str,
+    days_remaining: int,
+    status: str,
+    submitter_email: str = "",
+    logged_at: str | None = None,
+) -> str:
+    """Send one expected-completion-date reminder; returns the MailLog status. Never raises."""
+    try:
+        recipients = collect_notification_recipients(cells, selected_modules)
+        to_addresses = [display for display, _groups in recipients.values()]
+        if submitter_email:
+            to_addresses.append(submitter_email)
+        message = build_timeline_due_message(
+            to_addresses=to_addresses,
+            submission_id=submission_id,
+            product_name=product_name,
+            prodgroup3=prodgroup3,
+            implementation_stage=implementation_stage,
+            expected_completion_date=expected_completion_date,
+            days_remaining=days_remaining,
+            status=status,
+        )
+    except Exception:
+        logger.exception("Could not build the timeline due reminder for %s.", submission_id)
+        _log_mail_event(
+            event=TIMELINE_DUE_EVENT, submission_id=submission_id,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="failed",
+            error="could not build the mail", logged_at=logged_at,
+        )
+        return "failed"
+    if message is None:
+        logger.warning("Timeline due reminder for %s: no valid recipients.", submission_id)
+        _log_mail_event(
+            event=TIMELINE_DUE_EVENT, submission_id=submission_id,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="skipped",
+            error="no valid recipients", logged_at=logged_at,
+        )
+        return "skipped"
+    try:
+        transport = _deliver(message)
+    except Exception as exc:
+        logger.exception("Failed to send the timeline due reminder for %s.", submission_id)
+        _log_mail_event(
+            event=TIMELINE_DUE_EVENT, submission_id=submission_id, message=message,
+            transport=QUALITY_MATRIX_MAIL_TRANSPORT, status="failed",
+            error=f"{type(exc).__name__}: {exc}", logged_at=logged_at,
+        )
+        return "failed"
+    result = "sent" if transport != "log" else "logged"
+    _log_mail_event(
+        event=TIMELINE_DUE_EVENT, submission_id=submission_id, message=message,
+        transport=transport, status=result, logged_at=logged_at,
+    )
+    return result
 
 
 def _send_test(recipient: str) -> int:

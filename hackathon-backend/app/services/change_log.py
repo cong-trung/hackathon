@@ -8,11 +8,15 @@ import csv
 import io
 import logging
 import uuid
+import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
+
+from fastapi import HTTPException
 
 from app import config
 from app.auth import timestamp_now
@@ -37,12 +41,27 @@ CHANGE_LOG_HEADERS = [
     "request_id",
 ]
 ENTITY_TYPES = ("product_info", "action_item", "matrix_decision", "user", "option")
+ENTITY_TYPE_LABELS = {
+    "product_info": "Product Info",
+    "action_item": "Action item",
+    "matrix_decision": "Matrix",
+    "user": "User",
+    "option": "Field option",
+}
+JSON_FEED_VERSION = "https://jsonfeed.org/version/1.1"
+FEED_TITLE = "Quality Matrix change log"
+FEED_DESCRIPTION = "Field-level change events recorded in the Quality Matrix."
+BLANK_VALUE = "(blank)"
 MAX_VALUE_LENGTH = 2000
 EXPORT_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _SECRET_FIELD_MARKERS = ("password", "token", "secret", "hash")
 _UTF8_BOM = b"\xef\xbb\xbf"
 logger = logging.getLogger(__name__)
 _SEARCH_FIELDS = ("ticket_label", "field", "old_value", "new_value")
+_ATOM_NS = "http://www.w3.org/2005/Atom"
+_DC_NS = "http://purl.org/dc/elements/1.1/"
+ET.register_namespace("atom", _ATOM_NS)
+ET.register_namespace("dc", _DC_NS)
 
 PRODUCT_INFO_SUBMISSION_FIELDS = (
     "status",
@@ -109,6 +128,13 @@ def _append_rows(rows: list[dict[str, str]]) -> None:
             append_bytes(path, data)
     except Exception:  # noqa: BLE001 - audit failure must not fail the saved change
         logger.exception("Change log write failed; %d row(s) were not recorded", len(rows))
+        return
+    try:
+        from app.services.change_watch import notify_change_watchers
+
+        notify_change_watchers(rows)
+    except Exception:  # noqa: BLE001 - a watch failure must not fail the saved change
+        logger.exception("Change watch notification failed after a change-log append")
 
 
 def record_changes(
@@ -210,6 +236,257 @@ def filter_changes(
             continue
         result.append(row)
     return result
+
+
+def _change_key(field: str, module_key: str) -> str:
+    return f"{module_key}::{field}" if module_key else field
+
+
+def group_events(rows: Iterable[Mapping[str, str]]) -> list[dict[str, object]]:
+    """Group change-log rows that share a request_id into one event, keeping first-seen order.
+
+    Rows without a request_id fall back to their change_id so nothing is merged.
+    """
+    events: list[dict[str, object]] = []
+    by_request: dict[str, dict[str, object]] = {}
+    for row in rows:
+        request_id = value_to_str(row.get("request_id", "")) or value_to_str(
+            row.get("change_id", "")
+        )
+        event = by_request.get(request_id)
+        if event is None:
+            event = {
+                "request_id": request_id,
+                "changed_at": value_to_str(row.get("changed_at", "")),
+                "username": value_to_str(row.get("username", "")),
+                "role": value_to_str(row.get("role", "")),
+                "entity_type": value_to_str(row.get("entity_type", "")),
+                "entity_id": value_to_str(row.get("entity_id", "")),
+                "ticket_label": value_to_str(row.get("ticket_label", "")),
+                "action": value_to_str(row.get("action", "")),
+                "changes": [],
+            }
+            by_request[request_id] = event
+            events.append(event)
+        field = value_to_str(row.get("field", ""))
+        module_key = value_to_str(row.get("module_key", ""))
+        event["changes"].append(
+            {
+                "key": _change_key(field, module_key),
+                "field": field,
+                "module_key": module_key,
+                "old_value": value_to_str(row.get("old_value", "")),
+                "new_value": value_to_str(row.get("new_value", "")),
+                "action": value_to_str(row.get("action", "")),
+            }
+        )
+    return events
+
+
+def entity_type_label(entity_type: str) -> str:
+    return ENTITY_TYPE_LABELS.get(entity_type, entity_type or "Change")
+
+
+def event_title(event: Mapping[str, object]) -> str:
+    username = value_to_str(event.get("username", "")) or "someone"
+    label = value_to_str(event.get("ticket_label", "")) or value_to_str(
+        event.get("entity_id", "")
+    )
+    what = entity_type_label(value_to_str(event.get("entity_type", ""))).lower()
+    action = value_to_str(event.get("action", "")) or "changed"
+    return f"{username} {action} {what}{': ' + label if label else ''}"
+
+
+def _display_value(value: str) -> str:
+    return value if value else BLANK_VALUE
+
+
+def event_summary_lines(event: Mapping[str, object]) -> list[str]:
+    lines = []
+    for change in event.get("changes", []):
+        field = value_to_str(change.get("field", ""))
+        module_key = value_to_str(change.get("module_key", ""))
+        location = f"{field} [{module_key}]" if module_key else field
+        lines.append(
+            f"{location}: {_display_value(value_to_str(change.get('old_value', '')))} -> "
+            f"{_display_value(value_to_str(change.get('new_value', '')))}"
+        )
+    return lines
+
+
+def event_summary_text(event: Mapping[str, object]) -> str:
+    return "\n".join(event_summary_lines(event))
+
+
+def _rss_date(changed_at: str) -> str:
+    try:
+        parsed = datetime.fromisoformat(changed_at.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return format_datetime(parsed.astimezone(timezone.utc), usegmt=True)
+    except (TypeError, ValueError):
+        return format_datetime(datetime.now(timezone.utc), usegmt=True)
+
+
+def build_rss_feed(
+    events: list[dict[str, object]], *, feed_url: str, home_url: str
+) -> bytes:
+    """RSS 2.0 document for change events (newest first) as UTF-8 XML bytes."""
+    rss = ET.Element("rss", {"version": "2.0"})
+    channel = ET.SubElement(rss, "channel")
+    ET.SubElement(channel, "title").text = FEED_TITLE
+    ET.SubElement(channel, "link").text = home_url
+    ET.SubElement(channel, "description").text = FEED_DESCRIPTION
+    ET.SubElement(channel, "language").text = "en"
+    ET.SubElement(
+        channel,
+        f"{{{_ATOM_NS}}}link",
+        {"href": feed_url, "rel": "self", "type": "application/rss+xml"},
+    )
+    if events:
+        ET.SubElement(channel, "lastBuildDate").text = _rss_date(
+            value_to_str(events[0].get("changed_at", ""))
+        )
+    for event in events:
+        item = ET.SubElement(channel, "item")
+        ET.SubElement(item, "title").text = event_title(event)
+        ET.SubElement(item, "link").text = home_url
+        ET.SubElement(item, "guid", {"isPermaLink": "false"}).text = value_to_str(
+            event.get("request_id", "")
+        )
+        ET.SubElement(item, "pubDate").text = _rss_date(
+            value_to_str(event.get("changed_at", ""))
+        )
+        ET.SubElement(item, f"{{{_DC_NS}}}creator").text = (
+            value_to_str(event.get("username", "")) or "unknown"
+        )
+        entity_type = value_to_str(event.get("entity_type", ""))
+        if entity_type:
+            ET.SubElement(item, "category").text = entity_type_label(entity_type)
+        ET.SubElement(item, "description").text = event_summary_text(event)
+    return ET.tostring(rss, encoding="utf-8", xml_declaration=True)
+
+
+def build_json_feed(
+    events: list[dict[str, object]], *, feed_url: str, home_url: str
+) -> dict[str, object]:
+    """JSON Feed 1.1 document for change events (newest first)."""
+    return {
+        "version": JSON_FEED_VERSION,
+        "title": FEED_TITLE,
+        "description": FEED_DESCRIPTION,
+        "home_page_url": home_url,
+        "feed_url": feed_url,
+        "items": [
+            {
+                "id": value_to_str(event.get("request_id", "")),
+                "url": home_url,
+                "title": event_title(event),
+                "content_text": event_summary_text(event),
+                "date_published": value_to_str(event.get("changed_at", "")),
+                "authors": [
+                    {"name": value_to_str(event.get("username", "")) or "unknown"}
+                ],
+                "tags": [
+                    tag
+                    for tag in (
+                        value_to_str(event.get("entity_type", "")),
+                        value_to_str(event.get("action", "")),
+                    )
+                    if tag
+                ],
+            }
+            for event in events
+        ],
+    }
+
+
+def entity_change_rows(
+    rows: Iterable[Mapping[str, str]], entity_type: str, entity_id: str
+) -> list[dict[str, str]]:
+    """Rows for one entity in file order (oldest first)."""
+    return [
+        dict(row)
+        for row in rows
+        if value_to_str(row.get("entity_type", "")) == entity_type
+        and value_to_str(row.get("entity_id", "")) == entity_id
+    ]
+
+
+def build_entity_history(rows: list[dict[str, str]]) -> dict[str, object]:
+    """Per-version snapshots and field changes for one entity (oldest version first)."""
+    events = group_events(rows)
+    state: dict[str, str] = {}
+    field_meta: dict[str, dict[str, str]] = {}
+    versions: list[dict[str, object]] = []
+    for number, event in enumerate(events, start=1):
+        for change in event["changes"]:
+            key = value_to_str(change.get("key", ""))
+            state[key] = value_to_str(change.get("new_value", ""))
+            field_meta.setdefault(
+                key,
+                {
+                    "key": key,
+                    "field": value_to_str(change.get("field", "")),
+                    "module_key": value_to_str(change.get("module_key", "")),
+                },
+            )
+        snapshot = [{"key": key, "value": state[key]} for key in sorted(state)]
+        versions.append({**event, "version": number, "snapshot": snapshot})
+    ticket_label = next(
+        (
+            value_to_str(version.get("ticket_label", ""))
+            for version in reversed(versions)
+            if version.get("ticket_label")
+        ),
+        "",
+    )
+    first = rows[0] if rows else {}
+    last = rows[-1] if rows else {}
+    return {
+        "entity_type": value_to_str(first.get("entity_type", "")),
+        "entity_id": value_to_str(first.get("entity_id", "")),
+        "ticket_label": ticket_label,
+        "total_changes": len(rows),
+        "versions": versions,
+        "fields": [field_meta[key] for key in sorted(field_meta)],
+        "first_changed_at": value_to_str(first.get("changed_at", "")),
+        "last_changed_at": value_to_str(last.get("changed_at", "")),
+    }
+
+
+def compare_versions(
+    history: Mapping[str, object], from_version: int, to_version: int
+) -> dict[str, object]:
+    """Field-level difference between two snapshots of one entity history."""
+    versions = history.get("versions", [])
+    count = len(versions)
+    if not (1 <= from_version <= count) or not (1 <= to_version <= count):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "field": "version",
+                "code": "invalid_version",
+                "message": f"Versions must be between 1 and {count}.",
+            },
+        )
+    before = {item["key"]: item["value"] for item in versions[from_version - 1]["snapshot"]}
+    after = {item["key"]: item["value"] for item in versions[to_version - 1]["snapshot"]}
+    meta = {item["key"]: item for item in history.get("fields", [])}
+    changes = []
+    for key in sorted(set(before) | set(after)):
+        old = before.get(key, "")
+        new = after.get(key, "")
+        if old == new:
+            continue
+        changes.append(
+            {
+                **meta.get(key, {"key": key, "field": key, "module_key": ""}),
+                "from_value": old,
+                "to_value": new,
+            }
+        )
+    return {"from_version": from_version, "to_version": to_version, "changes": changes}
 
 
 def _is_iso_date(value: str) -> bool:

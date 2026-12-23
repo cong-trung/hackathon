@@ -45,6 +45,8 @@ def _user(username, role, status="active", email=""):
 USERS = [
     _user("admin1", "admin", email="admin@example.com"),
     _user("ti1", "TI", email="ti@example.com"),
+    _user("me1", "ME", email="owner.b@example.com"),
+    _user("viewer1", "viewer", email="viewer@example.com"),
 ]
 
 
@@ -267,14 +269,51 @@ def test_draft_revision_keeps_chain_when_saved_and_finalized(env):
     assert chained["previous_id"] == revision_id
 
 
-def test_ti_cannot_revise_final_ticket(env):
+def test_ti_can_revise_final_ticket(env):
+    client, data_dir, auth = env
+    original_id = _final_ticket(client, data_dir, _headers(auth, "admin1"))
+    ti = _headers(auth, "ti1")
+
+    response = _revise(client, ti, original_id, edit_reason="TI fix")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["message"] == "revised"
+    assert result["previous_id"] == original_id
+    assert result["submission_id"] != original_id
+
+    revision_row = _submission_row(data_dir, result["submission_id"])
+    assert revision_row["previous_id"] == original_id
+    # The original final ticket is untouched.
+    assert _submission_row(data_dir, original_id)["status"] == "final"
+
+    detail = client.get(f"/pypcs/submissions/{original_id}", headers=ti).json()
+    assert detail["permissions"]["can_edit"] is True
+    assert detail["permissions"]["can_delete"] is False
+    # Deleting a final ticket stays admin-only.
+    denied = client.delete(f"/pypcs/submissions/{original_id}", headers=ti)
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "admin_required"
+
+
+def test_me_and_viewer_cannot_revise_final_ticket(env):
     client, data_dir, auth = env
     original_id = _final_ticket(client, data_dir, _headers(auth, "admin1"))
 
-    response = _revise(client, _headers(auth, "ti1"), original_id)
-    assert response.status_code == 403
-    assert response.json()["detail"]["code"] == "admin_required"
+    me_response = _revise(client, _headers(auth, "me1"), original_id)
+    assert me_response.status_code == 403
+    assert me_response.json()["detail"]["code"] in {
+        "final_edit_forbidden", "me_cannot_change_status",
+    }
+
+    viewer_response = _revise(client, _headers(auth, "viewer1"), original_id)
+    assert viewer_response.status_code == 403
     assert _submission_row(data_dir, original_id)["status"] == "final"
+
+    for username in ("me1", "viewer1"):
+        detail = client.get(
+            f"/pypcs/submissions/{original_id}", headers=_headers(auth, username)
+        ).json()
+        assert detail["permissions"]["can_edit"] is False
 
 
 def test_revision_conflict_check_uses_original_ticket_version(env):

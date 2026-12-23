@@ -1,5 +1,7 @@
 """PYPCS CSV filenames plus row normalization / visible-question resolution logic."""
 
+import re
+from datetime import date, datetime
 from functools import lru_cache
 from typing import Any
 
@@ -7,6 +9,21 @@ from fastapi import HTTPException
 
 from app.io.csv_excel import value_to_str
 from app.io.generic_csv import read_generic_csv, safe_int, split_options, yn_to_bool
+
+# TP name rules: the 7-character minimum only applies to the Class module; every module
+# only accepts letters, digits, and the '%' wildcard.
+MIN_TP_NAME_LENGTH = 7
+TP_NAME_MIN_LENGTH_MODULE = "HDMx_Class"
+TP_NAME_ALLOWED_RE = re.compile(r"^[A-Za-z0-9%]+$")
+IMPLEMENTATION_STAGE_QUESTION_ID = "implementation_stage"
+EXPECTED_COMPLETION_DATE_QUESTION_ID = "expected_completion_date"
+EXPECTED_COMPLETION_DATE_RE = re.compile(r"^\d{2}/\d{2}/\d{4}$")
+# General info = the shared answers shown above the per-module matrix on the submission form.
+GENERAL_INFO_QUESTION_IDS = frozenset({
+    "product_name", "product_group_email", "product_remark", "implementation_stage",
+    "expected_completion_date", "xvi_tool_type", "fab_technology", "segment",
+    "lts_ball", "nsb", "nsb_comment", "foveros", "mcp",
+})
 
 PYPCS_MODULES_FILE = "QualityMatrix/Settings/PYPCS_Modules.csv"
 PYPCS_QUESTIONS_FILE = "QualityMatrix/Settings/PYPCS_Questions.csv"
@@ -282,6 +299,7 @@ def normalize_pypcs_question(
         "options_by_module": options_by_module,
         "dependency_rule": value_to_str(row.get("dependency_rule", "")),
         "notes": value_to_str(row.get("notes", "")),
+        "is_general_info": question_id in GENERAL_INFO_QUESTION_IDS,
     }
 
 
@@ -391,3 +409,114 @@ def build_pypcs_visible_questions(
         "count": len(visible_questions),
         "items": visible_questions,
     }
+
+
+def tp_name_validation_error(answer: Any, module_key: str) -> str | None:
+    """Return an error message when a TP name breaks the rules, else None."""
+    value = value_to_str(answer).strip()
+    if not value:
+        return None
+    invalid_chars = not TP_NAME_ALLOWED_RE.fullmatch(value)
+    too_short = (
+        canonical_module_key(module_key).casefold()
+        == TP_NAME_MIN_LENGTH_MODULE.casefold()
+        and len(value) < MIN_TP_NAME_LENGTH
+    )
+    if invalid_chars and too_short:
+        return (
+            f"TP name for {TP_NAME_MIN_LENGTH_MODULE} must be at least "
+            f"{MIN_TP_NAME_LENGTH} characters and may only contain letters, "
+            "numbers, and '%'."
+        )
+    if invalid_chars:
+        return "TP name may only contain letters, numbers, and '%' (no special characters)."
+    if too_short:
+        return (
+            f"TP name for {TP_NAME_MIN_LENGTH_MODULE} must be at least "
+            f"{MIN_TP_NAME_LENGTH} characters long."
+        )
+    return None
+
+
+def parse_expected_completion_date(value: Any) -> date | None:
+    """Parse an mm/dd/yyyy date; return None when missing or not a real calendar date."""
+    text = value_to_str(value).strip()
+    if not EXPECTED_COMPLETION_DATE_RE.fullmatch(text):
+        return None
+    try:
+        return datetime.strptime(text, "%m/%d/%Y").date()
+    except ValueError:
+        return None
+
+
+def build_submission_general_info(
+    questions_by_id: dict[str, dict[str, Any]],
+    module_cells: list[dict[str, str]],
+    answer_cells: list[dict[str, str]],
+    submission: dict[str, str],
+    selected_modules: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Resolve the general-info answers of one submission (first non-empty value wins)."""
+    module_rank = {
+        canonical_module_key(module).casefold(): index
+        for index, module in enumerate(selected_modules or [])
+    }
+    module_answers: dict[str, list[tuple[int, str]]] = {}
+    legacy_answers: dict[str, list[str]] = {}
+
+    for row in module_cells:
+        question_id = value_to_str(row.get("question_id", ""))
+        answer = value_to_str(row.get("answer", "")).strip()
+        if not question_id or not answer:
+            continue
+        module_key = canonical_module_key(row.get("module_key", "")).casefold()
+        module_answers.setdefault(question_id, []).append(
+            (module_rank.get(module_key, len(module_rank)), answer)
+        )
+
+    for row in answer_cells:
+        question_id = value_to_str(row.get("question_id", ""))
+        answer = value_to_str(row.get("answer", "")).strip()
+        if question_id and answer:
+            legacy_answers.setdefault(question_id, []).append(answer)
+
+    def resolved_values(question_id: str) -> list[str]:
+        pairs = sorted(module_answers.get(question_id, []), key=lambda item: item[0])
+        if pairs:
+            # Module answers win; a legacy blank-module answer is only a fallback, otherwise
+            # an old value would flag has_module_variance on an already-migrated ticket.
+            return list(dict.fromkeys(answer for _, answer in pairs))
+        return list(dict.fromkeys(legacy_answers.get(question_id, [])))
+
+    nsb_is_yes = any(value.casefold() == "y" for value in resolved_values("nsb"))
+
+    ordered_questions = sorted(
+        (question for question in questions_by_id.values() if question.get("is_general_info")),
+        key=lambda item: item.get("sort_order", 0),
+    )
+
+    items: list[dict[str, Any]] = []
+    for question in ordered_questions:
+        question_id = question["question_id"]
+        values = resolved_values(question_id)
+        if question_id == "product_name" and not values:
+            fallback = value_to_str(submission.get("product_name", "")).strip()
+            if fallback:
+                values = [fallback]
+        if question_id == "nsb_comment" and not values and not nsb_is_yes:
+            continue
+        items.append(
+            {
+                "question_id": question_id,
+                "display_label": question.get("display_label")
+                or question.get("header")
+                or question_id,
+                "description": question.get("description", ""),
+                "field_type": question.get("field_type", ""),
+                "role": question.get("role", ""),
+                "sort_order": question.get("sort_order", 0),
+                "answer": values[0] if values else "",
+                "has_module_variance": len(values) > 1,
+            }
+        )
+    return items

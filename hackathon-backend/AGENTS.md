@@ -131,7 +131,7 @@ Run from `hackathon-backend` before reporting a change done or committing:
   per-row `completion` and tab-level `overall` rates = (Yes + No Go) / (applicable actions - NA).
 - Final PYPCS submissions are immutable. Saving a final ticket again creates a linked revision: a new
   `submission_id`, cells carried from the old ticket, and `previous_id` = the old ticket id (the token to
-  follow the chain); only admins may create revisions. The original row stays `final` and gains a history
+  follow the chain); TI and admin may create revisions (deleting a final ticket stays admin-only). The original row stays `final` and gains a history
   entry (`action=revise`, reason `Superseded by <new-id>`); the change log records `previous_id` on the new
   ticket; the save response returns `{"message": "revised", "submission_id": <new>, "previous_id": <old>}`.
   List and detail payloads expose `previous_id` plus derived `superseded_by`. Resaving a final ticket sends
@@ -148,6 +148,15 @@ Run from `hackathon-backend` before reporting a change done or committing:
   leaving waiting_me or a revision resets both, so each waiting_me cycle mails TI once. List and
   detail payloads expose `me_review` (`total`, `reviewed_count`, `pending`, `complete`; detail adds
   per-module `owners`) and permissions `can_me_review` / `me_review_modules`.
+- TP name / timeline rules live in `app/services/pypcs_service.py`: `tp_name` accepts letters,
+  digits, and `%` only in every module, and the 7-character minimum applies to `HDMx_Class`
+  only; `implementation_stage` is a select (`ES|QS|PRQ|HVM`) and `expected_completion_date` is
+  a `date` field (calendar picker, stored as `mm/dd/yyyy`). Both are general info (`GENERAL_INFO_QUESTION_IDS`), exposed as
+  `is_general_info` on questions and resolved as `general_info` on `GET /pypcs/submissions/{id}`.
+  Owner-scoped saves validate only the modules the owner owns.
+- `app/services/due_reminder_service.py` sends the daily expected-completion-date reminder
+  (`timeline_due`, 7-day window, deduped per UTC date in `Auth/MailLog.csv`); triggered by the
+  startup loop in `app/main.py`, `POST /admin/reminders/due/run`, or the module CLI.
 - ME edit scope (Product Info and View 3) is by account email matching the module `pdo_owner` cell,
   not by ticket status; an ME whose email is not in any owner cell is read-only everywhere.
 - Roles: `admin`, `ti`, `quality_rep` (label "Quality Rep"), `me`, `viewer`. `quality_rep` shares the

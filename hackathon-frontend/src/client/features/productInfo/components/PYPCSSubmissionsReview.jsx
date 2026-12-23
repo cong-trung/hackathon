@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { ArrowDownUp, ArrowDown, ArrowUp, RefreshCw, SearchIcon } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownUp, ArrowDown, ArrowUp, ArrowLeft, RefreshCw, SearchIcon } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import store from '@/app/store';
 import { apiSlice } from '@/app/api/apiSlice';
@@ -12,13 +12,6 @@ import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import IconTooltipButton from '@/shared/components/icon-tooltip-button';
 import LinkifiedText from '@/shared/components/linkified-text';
-import {
-    Sheet,
-    SheetContent,
-    SheetDescription,
-    SheetHeader,
-    SheetTitle,
-} from '@/shared/components/ui/sheet';
 import { mergeSubmissionTabs } from '../tabs.config';
 
 const API_BASE = '/api';
@@ -64,6 +57,8 @@ function buildMatrixRows(detail) {
                 display_label: cell.display_label || cell.question_id,
                 description: cell.description || '',
                 role: cell.role || '',
+                is_general_info: Boolean(cell.is_general_info),
+                sort_order: Number(cell.sort_order || 0),
                 cells: {},
             };
         }
@@ -71,7 +66,9 @@ function buildMatrixRows(detail) {
         rowsByQuestion[cell.question_id].cells[cell.module_key] = cell;
     });
 
-    return Object.values(rowsByQuestion);
+    const rows = Object.values(rowsByQuestion);
+    rows.sort((left, right) => left.sort_order - right.sort_order);
+    return rows;
 }
 
 function displayAnswer(questionId, answer, fieldType) {
@@ -86,15 +83,23 @@ export default function PYPCSSubmissionsReview({
     modeSwitch,
 } = {}) {
     const [selectedDetail, setSelectedDetail] = useState(null);
-    const detailTrigger = useRef(null);
     const refreshButton = useRef(null);
+    const listScrollRef = useRef(null);
+    const listScrollTopRef = useRef(0);
+    const lastViewedIdRef = useRef(null);
+    const wasDetailOpenRef = useRef(false);
+    const detailFocusPendingRef = useRef(false);
+    const detailHeadingRef = useRef(null);
     const [loading, setLoading] = useState(false);
+    const [detailLoading, setDetailLoading] = useState(false);
     const [statusMessage, setStatusMessage] = useState('');
     const [statusKind, setStatusKind] = useState('success');
     const [pendingDeleteId, setPendingDeleteId] = useState(null);
-    const { isAuthenticated, isAdmin, isME } = useAuth();
+    const { isAuthenticated, isME } = useAuth();
     const location = useLocation();
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const detailId = searchParams.get('detail');
+    const isDetailView = Boolean(detailId);
     const [history, setHistory] = useState([]);
     const [historyError, setHistoryError] = useState('');
     const [assignedOnly, setAssignedOnly] = useState(false);
@@ -128,7 +133,13 @@ export default function PYPCSSubmissionsReview({
     }
 
     const matrixRows = useMemo(() => {
-        return buildMatrixRows(selectedDetail);
+        const varianceIds = new Set(
+            (selectedDetail?.general_info || [])
+                .filter((item) => item.has_module_variance)
+                .map((item) => item.question_id),
+        );
+        return buildMatrixRows(selectedDetail)
+            .filter((row) => !row.is_general_info || varianceIds.has(row.question_id));
     }, [selectedDetail]);
 
     async function loadSubmissions() {
@@ -144,30 +155,63 @@ export default function PYPCSSubmissionsReview({
         }
     }
 
-    async function loadSubmissionDetail(submissionId) {
-        setLoading(true);
+    const openSubmissionDetail = useCallback((submissionId) => {
+        if (!isDetailView) {
+            listScrollTopRef.current = listScrollRef.current?.scrollTop ?? 0;
+        }
+        lastViewedIdRef.current = submissionId;
+        setPendingDeleteId(null);
+        setStatusMessage('');
+        setSearchParams((previous) => {
+            const next = new URLSearchParams(previous);
+            next.delete('submission');
+            next.set('detail', submissionId);
+            return next;
+        });
+    }, [isDetailView, setSearchParams]);
+
+    const closeSubmissionDetail = useCallback(({ replace = false } = {}) => {
+        setPendingDeleteId(null);
+        setSearchParams((previous) => {
+            if (!previous.has('detail')) return previous;
+            const next = new URLSearchParams(previous);
+            next.delete('detail');
+            return next;
+        }, { replace });
+    }, [setSearchParams]);
+
+    async function loadSubmissionDetail(submissionId, { signal } = {}) {
+        setDetailLoading(true);
         setStatusMessage('');
 
         try {
             const result = await requestJson(
                 `/pypcs/submissions/${encodeURIComponent(submissionId)}`,
+                { signal },
             );
 
+            if (signal?.aborted) return;
             setSelectedDetail(result);
             setHistory([]);
             setHistoryError('');
             try {
-                const entries = await requestJson(`/pypcs/submissions/${encodeURIComponent(submissionId)}/history`);
+                const entries = await requestJson(
+                    `/pypcs/submissions/${encodeURIComponent(submissionId)}/history`,
+                    { signal },
+                );
+                if (signal?.aborted) return;
                 setHistory(Array.isArray(entries) ? entries : entries.items || []);
-            } catch {
+            } catch (historyLoadError) {
+                if (historyLoadError.name === 'AbortError' || signal?.aborted) return;
                 setHistoryError('Unable to load edit history.');
             }
         } catch (error) {
-            detailTrigger.current = null;
+            if (error.name === 'AbortError' || signal?.aborted) return;
             setSelectedDetail(null);
             setHistory([]);
             setHistoryError('');
             if (error.status === 404) {
+                closeSubmissionDetail({ replace: true });
                 if (await loadSubmissions()) {
                     setStatusKind('error');
                     setStatusMessage('This submission no longer exists. The list has been refreshed.');
@@ -179,9 +223,85 @@ export default function PYPCSSubmissionsReview({
                 `Failed to load submission detail: ${detailMessage(error)}`,
             );
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setDetailLoading(false);
         }
     }
+
+    useEffect(() => {
+        if (!detailId) {
+            setSelectedDetail(null);
+            setHistory([]);
+            setHistoryError('');
+            setPendingDeleteId(null);
+            setDetailLoading(false);
+            return undefined;
+        }
+
+        detailFocusPendingRef.current = true;
+        const controller = new AbortController();
+        loadSubmissionDetail(detailId, { signal: controller.signal });
+        return () => controller.abort();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [detailId]);
+
+    useEffect(() => {
+        if (!isDetailView) return undefined;
+
+        function handleKeyDown(event) {
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+            const active = document.activeElement;
+            if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+            if (pendingDeleteId) {
+                setPendingDeleteId(null);
+                return;
+            }
+            closeSubmissionDetail();
+        }
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isDetailView, pendingDeleteId, closeSubmissionDetail]);
+
+    useEffect(() => {
+        if (!isDetailView || detailLoading || !selectedDetail) return;
+        if (!detailFocusPendingRef.current) return;
+        detailFocusPendingRef.current = false;
+        detailHeadingRef.current?.focus();
+    }, [isDetailView, detailLoading, selectedDetail]);
+
+    useLayoutEffect(() => {
+        if (isDetailView) {
+            wasDetailOpenRef.current = true;
+            return;
+        }
+        if (!wasDetailOpenRef.current) return;
+        wasDetailOpenRef.current = false;
+        if (listScrollRef.current) {
+            listScrollRef.current.scrollTop = listScrollTopRef.current;
+        }
+        const viewedId = lastViewedIdRef.current;
+        const viewButton = viewedId
+            ? listScrollRef.current?.querySelector(`[data-view-submission="${CSS.escape(viewedId)}"]`)
+            : null;
+        if (viewButton) {
+            viewButton.focus();
+        } else {
+            refreshButton.current?.focus();
+        }
+    }, [isDetailView]);
+
+    useEffect(() => {
+        listScrollTopRef.current = 0;
+    }, [
+        tableState.search,
+        tableState.sort,
+        tableState.dir,
+        tableState.limit,
+        tableState.offset,
+        activeTab,
+        assignedOnly,
+    ]);
 
     function requestDeleteSubmission(submissionId) {
         const submission = submissions.find((item) => item.submission_id === submissionId);
@@ -205,8 +325,11 @@ export default function PYPCSSubmissionsReview({
             store.dispatch(apiSlice.util.invalidateTags(['PYPCSSubmissions']));
             tableState.resetOffset();
 
-            if (selectedDetail?.submission?.submission_id === submissionId) {
+            if (detailId === submissionId || selectedDetail?.submission?.submission_id === submissionId) {
+                lastViewedIdRef.current = null;
+                listScrollTopRef.current = 0;
                 setSelectedDetail(null);
+                closeSubmissionDetail({ replace: true });
             }
 
             setPendingDeleteId(null);
@@ -217,8 +340,11 @@ export default function PYPCSSubmissionsReview({
         } catch (error) {
             if (error.status === 404) {
                 setPendingDeleteId(null);
-                if (selectedDetail?.submission?.submission_id === submissionId) {
+                if (detailId === submissionId || selectedDetail?.submission?.submission_id === submissionId) {
+                    lastViewedIdRef.current = null;
+                    listScrollTopRef.current = 0;
                     setSelectedDetail(null);
+                    closeSubmissionDetail({ replace: true });
                 }
                 if (await loadSubmissions()) {
                     setStatusKind('success');
@@ -239,6 +365,7 @@ export default function PYPCSSubmissionsReview({
     }
 
     function renderDeleteControl(submissionId) {
+        if (!submissionId) return null;
         if (!(selectedDetail?.submission?.submission_id === submissionId
             ? selectedDetail.permissions?.can_delete
             : submissions.find((item) => item.submission_id === submissionId)?.can_delete)) return null;
@@ -280,69 +407,86 @@ export default function PYPCSSubmissionsReview({
         );
     }
 
-    function renderMatrixDetail() {
-        const selectedModules =
-            selectedDetail?.submission?.selected_modules || [];
-
+    function renderMatrixDetail(moduleColumns) {
         if ((selectedDetail?.cells || []).length === 0) {
             return null;
         }
 
         return (
-            <div className="mt-4 overflow-x-auto rounded-md border border-table-border">
+            <div className="max-h-[min(70vh,calc(100dvh-14rem))] min-h-[280px] overflow-auto rounded-md border border-table-border bg-card">
                 <table className="w-full border-separate border-spacing-0 text-sm">
-                    <thead className="bg-table-header text-left text-table-header-foreground">
+                    <thead className="text-left text-table-header-foreground">
                         <tr>
-                            <th className="min-w-64 border-b border-r border-white/20 p-3">Question</th>
-                            <th className="min-w-80 border-b border-r border-white/20 p-3">
+                            <th
+                                scope="col"
+                                className="sticky top-0 z-30 min-w-52 border-b border-r border-white/20 bg-table-header p-3 md:left-0 md:shadow-[2px_0_4px_-2px_rgba(0,0,0,0.2)]"
+                            >
+                                Question
+                            </th>
+                            <th
+                                scope="col"
+                                className="sticky top-0 z-20 min-w-64 max-w-sm border-b border-r border-white/20 bg-table-header p-3"
+                            >
                                 Description
                             </th>
-                            <th className="min-w-20 border-b border-r border-white/20 p-3">Role</th>
-
-                            {selectedModules.map((moduleKey) => (
+                            <th
+                                scope="col"
+                                className="sticky top-0 z-20 w-20 min-w-20 border-b border-r border-white/20 bg-table-header p-3 text-center"
+                            >
+                                Role
+                            </th>
+                            {moduleColumns.map((moduleKey) => (
                                 <th
                                     key={moduleKey}
-                                    className="min-w-40 border-b border-r border-white/20 p-3 text-center"
+                                    scope="col"
+                                    className="sticky top-0 z-20 min-w-40 border-b border-r border-white/20 bg-table-header p-3 text-center"
                                 >
                                     {moduleKey}
                                 </th>
                             ))}
                         </tr>
                     </thead>
-
                     <tbody>
-                        {matrixRows.map((row) => (
-                            <tr key={row.question_id} className="even:bg-table-stripe hover:bg-table-hover">
-                                <td className="border-b border-r border-table-border bg-table-frozen p-3 font-medium text-foreground">
-                                    {row.display_label}
+                        {matrixRows.length === 0 ? (
+                            <tr>
+                                <td
+                                    className="p-3 text-sm text-muted-foreground"
+                                    colSpan={3 + moduleColumns.length}
+                                >
+                                    No module-specific answers recorded for this submission.
                                 </td>
-
-                                <td className="border-b border-r border-table-border bg-table-subheader p-3 text-xs text-table-subheader-foreground">
+                            </tr>
+                        ) : null}
+                        {matrixRows.map((row) => (
+                            <tr key={row.question_id} className="group even:bg-table-stripe hover:bg-table-hover">
+                                <th
+                                    scope="row"
+                                    className="border-b border-r border-table-border bg-table-frozen p-3 text-left align-top font-medium text-foreground [overflow-wrap:anywhere] group-hover:bg-table-hover md:sticky md:left-0 md:z-10 md:shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]"
+                                >
+                                    {row.display_label}
+                                </th>
+                                <td className="border-b border-r border-table-border bg-table-subheader p-3 align-top text-xs text-table-subheader-foreground [overflow-wrap:anywhere]">
                                     <LinkifiedText text={row.description} />
                                 </td>
-
-                                <td className="border-b border-r border-table-border p-3 text-center font-medium">
+                                <td className="border-b border-r border-table-border p-3 text-center align-top font-medium">
                                     {row.role}
                                 </td>
-
-                                {selectedModules.map((moduleKey) => {
+                                {moduleColumns.map((moduleKey) => {
                                     const cell = row.cells[moduleKey];
-
                                     if (!cell) {
                                         return (
                                             <td
                                                 key={moduleKey}
-                                                className="border-b border-r border-table-border bg-muted p-3 text-center text-xs text-muted-foreground"
+                                                className="border-b border-r border-table-border bg-muted p-3 text-center align-top text-xs text-muted-foreground"
                                             >
                                                 N/A
                                             </td>
                                         );
                                     }
-
                                     return (
                                         <td
                                             key={moduleKey}
-                                            className="border-b border-r border-table-border bg-background p-3"
+                                            className="border-b border-r border-table-border bg-background p-3 align-top [overflow-wrap:anywhere]"
                                         >
                                             <LinkifiedText text={displayAnswer(row.question_id, cell.answer, cell.field_type)} />
                                         </td>
@@ -357,21 +501,24 @@ export default function PYPCSSubmissionsReview({
     }
 
     function renderOldAnswerDetail() {
-        const answers = selectedDetail?.answers || [];
+        const generalInfoIds = new Set((selectedDetail?.general_info || [])
+            .map((item) => item.question_id));
+        const answers = (selectedDetail?.answers || [])
+            .filter((answer) => !generalInfoIds.has(answer.question_id));
 
         if (answers.length === 0) {
             return null;
         }
 
         return (
-            <div className="mt-4 overflow-x-auto rounded-md border border-table-border">
+            <div className="max-h-[min(70vh,calc(100dvh-14rem))] min-h-[280px] overflow-auto rounded-md border border-table-border bg-card">
                 <table className="w-full border-separate border-spacing-0 text-sm">
-                    <thead className="bg-table-header text-left text-table-header-foreground">
+                    <thead className="text-left text-table-header-foreground">
                         <tr>
-                            <th className="border-b border-r border-white/20 p-3">Question</th>
-                            <th className="border-b border-r border-white/20 p-3">Answer</th>
-                            <th className="border-b border-r border-white/20 p-3">Role</th>
-                            <th className="border-b border-r border-white/20 p-3">Applies To</th>
+                            <th scope="col" className="sticky top-0 z-20 border-b border-r border-white/20 bg-table-header p-3">Question</th>
+                            <th scope="col" className="sticky top-0 z-20 border-b border-r border-white/20 bg-table-header p-3">Answer</th>
+                            <th scope="col" className="sticky top-0 z-20 border-b border-r border-white/20 bg-table-header p-3">Role</th>
+                            <th scope="col" className="sticky top-0 z-20 border-b border-r border-white/20 bg-table-header p-3">Applies To</th>
                         </tr>
                     </thead>
 
@@ -382,8 +529,7 @@ export default function PYPCSSubmissionsReview({
                                 className="border-t even:bg-table-stripe hover:bg-table-hover"
                             >
                                 <td className="border-b border-r border-table-border p-3">
-                                    {answer.display_label ||
-                                        answer.question_id}
+                                    {answer.display_label || answer.question_id}
                                 </td>
                                 <td className="border-b border-r border-table-border p-3">
                                     <LinkifiedText text={displayAnswer(answer.question_id, answer.answer, answer.field_type)} />
@@ -400,96 +546,179 @@ export default function PYPCSSubmissionsReview({
         );
     }
 
+    function renderGeneralInfo() {
+        const items = selectedDetail?.general_info || [];
+        if (!items.length) {
+            return null;
+        }
+
+        return (
+            <section className="rounded-md border border-table-border bg-card p-3" aria-label="General info">
+                <h3 className="text-xs font-semibold">General info</h3>
+                <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                    {items.map((item) => (
+                        <div
+                            key={item.question_id}
+                            className={`min-w-0 ${item.field_type === 'textarea' ? 'col-span-2 lg:col-span-2 xl:col-span-3' : ''}`}
+                        >
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">{item.display_label}</dt>
+                            <dd className={`[overflow-wrap:anywhere] ${item.field_type === 'textarea' ? 'whitespace-pre-wrap' : ''}`}>
+                                {item.answer
+                                    ? (
+                                        <LinkifiedText text={displayAnswer(
+                                            item.question_id, item.answer, item.field_type,
+                                        )} />
+                                    )
+                                    : '—'}
+                                {item.has_module_variance ? (
+                                    <span className="ml-1 text-xs text-status-warning-foreground">
+                                        (varies by module — see matrix below)
+                                    </span>
+                                ) : null}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+            </section>
+        );
+    }
+
+    function statusPillClass(status) {
+        if (status === 'draft') return 'bg-status-warning text-status-warning-foreground';
+        if (status === 'waiting_me') return 'bg-status-info text-status-info-foreground';
+        return 'bg-status-success text-status-success-foreground';
+    }
+
     function renderSubmissionDetail() {
         if (!selectedDetail) {
             return null;
         }
 
+        const submission = selectedDetail.submission || {};
         const hasCells = (selectedDetail.cells || []).length > 0;
-        const hasAnswers = (selectedDetail.answers || []).length > 0;
+        const generalInfoIds = new Set((selectedDetail.general_info || [])
+            .map((item) => item.question_id));
+        const hasAnswers = (selectedDetail.answers || [])
+            .some((answer) => !generalInfoIds.has(answer.question_id));
+        const selectedModules = submission.selected_modules || [];
+        const moduleColumns = selectedModules.length > 0
+            ? selectedModules
+            : [...new Set((selectedDetail.cells || []).map((cell) => cell.module_key).filter(Boolean))];
+        const meReview = selectedDetail.me_review;
 
         return (
-            <div>
-                <div className="mb-3 flex flex-wrap items-center gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        {selectedDetail.permissions?.can_edit && (selectedDetail.submission?.status !== 'final' || isAdmin) ? (
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => onContinueEditing(selectedDetail.submission.submission_id)}
+            <>
+                <div className="rounded-md border border-table-border bg-card p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-2">
+                        <div className="min-w-0">
+                            <h2
+                                ref={detailHeadingRef}
+                                tabIndex={-1}
+                                className="text-sm font-semibold text-foreground focus:outline-none"
                             >
-                                {selectedDetail.submission?.status === 'final' ? 'Edit (admin)' : 'Continue Editing'}
-                            </Button>
+                                Submission Detail{submission.product_name ? ` — ${submission.product_name}` : ''}
+                            </h2>
+                            <p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
+                                ID: {submission.submission_id || detailId}
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusPillClass(submission.status)}`}>
+                                {statusLabels[submission.status] || submission.status}
+                            </span>
+                            {submission.status === 'waiting_me' && meReview?.total > 0 ? (
+                                <span
+                                    className={`rounded-full border px-2 py-0.5 text-xs ${meReview.complete
+                                        ? 'border-status-success-foreground/40 bg-status-success text-status-success-foreground'
+                                        : 'text-muted-foreground'}`}
+                                    title={meReview.pending?.length
+                                        ? `Pending ME review: ${meReview.pending.join(', ')}`
+                                        : 'All MEs reviewed'}
+                                >
+                                    {meReview.complete
+                                        ? 'Ready for final'
+                                        : `ME review ${meReview.reviewed_count}/${meReview.total}`}
+                                </span>
+                            ) : null}
+                        </div>
+                    </div>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:grid-cols-4 lg:grid-cols-5">
+                        <div className="min-w-0">
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">Product</dt>
+                            <dd className="[overflow-wrap:anywhere]">{submission.product_name}</dd>
+                        </div>
+                        <div className="min-w-0">
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">ProdGroup3</dt>
+                            <dd className="[overflow-wrap:anywhere]">{displayAnswer('prodgroup3', submission.prodgroup3)}</dd>
+                        </div>
+                        <div className="min-w-0">
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">Operation</dt>
+                            <dd className="[overflow-wrap:anywhere]">{displayAnswer('operation', submission.operation)}</dd>
+                        </div>
+                        <div className="min-w-0">
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">Modules</dt>
+                            <dd className="[overflow-wrap:anywhere]">{selectedModules.length > 0 ? selectedModules.join(', ') : '—'}</dd>
+                        </div>
+                        <div className="min-w-0">
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">Submitted by</dt>
+                            <dd className="[overflow-wrap:anywhere]">{submission.submitted_by || '—'}</dd>
+                        </div>
+                        <div className="min-w-0">
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">Role</dt>
+                            <dd className="[overflow-wrap:anywhere]">{submission.role || '—'}</dd>
+                        </div>
+                        <div className="min-w-0">
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">Created at</dt>
+                            <dd className="[overflow-wrap:anywhere]">{submission.created_at || '—'}</dd>
+                        </div>
+                        <div className="min-w-0">
+                            <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">Updated at</dt>
+                            <dd className="[overflow-wrap:anywhere]">{submission.updated_at || '—'}</dd>
+                        </div>
+                        {submission.previous_id ? (
+                            <div className="min-w-0">
+                                <dt className="text-[0.6875rem] leading-tight font-medium text-muted-foreground">Revision of</dt>
+                                <dd>
+                                    <button
+                                        type="button"
+                                        className="break-all rounded-sm font-mono text-xs underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                                        onClick={() => openSubmissionDetail(submission.previous_id)}
+                                    >
+                                        {submission.previous_id}
+                                    </button>
+                                </dd>
+                            </div>
                         ) : null}
-                        {renderDeleteControl(
-                            selectedDetail.submission?.submission_id,
-                        )}
-                        {!isAuthenticated && <Link className="text-sm underline" to={loginPath(location.pathname + location.search)}>Log in to edit</Link>}
-                        {selectedDetail.submission?.status === 'final' && isAuthenticated && !isAdmin &&
-                            <span className="text-sm text-muted-foreground">Only admins can edit final submissions</span>}
-                    </div>
+                        {selectedDetail.superseded_by ? (
+                            <div className="min-w-0 text-status-warning-foreground">
+                                <dt className="text-[0.6875rem] leading-tight font-medium">Superseded by</dt>
+                                <dd>
+                                    <button
+                                        type="button"
+                                        className="break-all rounded-sm font-mono text-xs underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                                        onClick={() => openSubmissionDetail(selectedDetail.superseded_by)}
+                                    >
+                                        {selectedDetail.superseded_by}
+                                    </button>
+                                </dd>
+                            </div>
+                        ) : null}
+                    </dl>
                 </div>
 
-                <div className="mb-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                    <div>
-                        <span className="font-medium">Status:</span>{' '}
-                        <span className={selectedDetail.submission?.status === 'waiting_me' ? 'rounded-full bg-status-info px-2 py-0.5 text-status-info-foreground' : ''}>
-                            {statusLabels[selectedDetail.submission?.status] || selectedDetail.submission?.status}
-                        </span>
-                    </div>
+                {renderGeneralInfo()}
 
-                    <div>
-                        <span className="font-medium">Product:</span>{' '}
-                        {selectedDetail.submission?.product_name}
-                    </div>
-
-                    <div>
-                        <span className="font-medium">ProdGroup3:</span>{' '}
-                        {displayAnswer('prodgroup3', selectedDetail.submission?.prodgroup3)}
-                    </div>
-
-                    <div>
-                        <span className="font-medium">Operation:</span>{' '}
-                        {displayAnswer('operation', selectedDetail.submission?.operation)}
-                    </div>
-
-                    <div>
-                        <span className="font-medium">Modules:</span>{' '}
-                        {(
-                            selectedDetail.submission?.selected_modules || []
-                        ).join(', ')}
-                    </div>
-
-                    {selectedDetail.submission?.previous_id ? (
-                        <div>
-                            <span className="font-medium">Revision of:</span>{' '}
-                            <span className="break-all font-mono text-xs">
-                                {selectedDetail.submission.previous_id}
-                            </span>
-                        </div>
-                    ) : null}
-
-                    {selectedDetail.superseded_by ? (
-                        <div className="text-status-warning-foreground">
-                            <span className="font-medium">Superseded by:</span>{' '}
-                            <span className="break-all font-mono text-xs">
-                                {selectedDetail.superseded_by}
-                            </span>
-                        </div>
-                    ) : null}
-                </div>
-
-                {hasCells ? renderMatrixDetail() : null}
+                {hasCells ? renderMatrixDetail(moduleColumns) : null}
 
                 {!hasCells && hasAnswers ? renderOldAnswerDetail() : null}
 
                 {!hasCells && !hasAnswers ? (
-                    <div className="mt-4 rounded-md border p-3 text-sm text-muted-foreground">
+                    <div className="rounded-md border border-table-border bg-card p-4 text-sm text-muted-foreground">
                         No answers or matrix cells found for this submission.
                     </div>
                 ) : null}
-                <section className="mt-4 border-t pt-3 text-sm" aria-label="Edit history">
+
+                <section className="rounded-md border border-table-border bg-card p-4 text-sm" aria-label="Edit history">
                     <h3 className="font-medium">Edit history</h3>
                     {historyError ? <p role="alert">{historyError}</p> : null}
                     {!historyError && !history.length ? <p className="text-muted-foreground">No edits yet</p> : null}
@@ -502,7 +731,7 @@ export default function PYPCSSubmissionsReview({
                         </li>
                     ))}</ul> : null}
                 </section>
-            </div>
+            </>
         );
     }
 
@@ -511,41 +740,83 @@ export default function PYPCSSubmissionsReview({
             <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <h1 className="sr-only">Product Info</h1>
                 {modeSwitch}
-                <div className="ml-auto flex flex-wrap items-center gap-2">
-                    <div className="relative">
-                        <label htmlFor="review-search" className="sr-only">
-                            Search
-                        </label>
-                        <SearchIcon
-                            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                            aria-hidden="true"
-                        />
-                        <Input
-                            id="review-search"
-                            type="search"
-                            placeholder="Search submissions"
-                            className="w-full pl-9 md:w-64"
-                            value={tableState.search}
-                            onChange={(event) => tableState.setSearch(event.target.value)}
+                {isDetailView ? (
+                    <>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => closeSubmissionDetail()}
+                        >
+                            <ArrowLeft className="mr-1.5 size-4" aria-hidden="true" />
+                            Back to submissions
+                        </Button>
+                        <div className="ml-auto flex flex-wrap items-center gap-2">
+                            {selectedDetail?.permissions?.can_edit ? (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onContinueEditing(selectedDetail.submission.submission_id)}
+                                >
+                                    {selectedDetail.submission?.status === 'final' ? 'Edit (revise)' : 'Continue Editing'}
+                                </Button>
+                            ) : null}
+                            {renderDeleteControl(selectedDetail?.submission?.submission_id)}
+                            {!isAuthenticated && (
+                                <Link className="text-sm underline" to={loginPath(location.pathname + location.search)}>
+                                    Log in to edit
+                                </Link>
+                            )}
+                            {selectedDetail?.submission?.status === 'final' && isAuthenticated && !selectedDetail?.permissions?.can_edit && (
+                                <span className="text-sm text-muted-foreground">Only TI or admins can edit final submissions</span>
+                            )}
+                            <IconTooltipButton
+                                label="Refresh submission detail"
+                                icon={RefreshCw}
+                                type="button"
+                                onClick={() => detailId && loadSubmissionDetail(detailId)}
+                                disabled={loading || detailLoading}
+                            />
+                        </div>
+                    </>
+                ) : (
+                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                        <div className="relative">
+                            <label htmlFor="review-search" className="sr-only">
+                                Search
+                            </label>
+                            <SearchIcon
+                                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <Input
+                                id="review-search"
+                                type="search"
+                                placeholder="Search submissions"
+                                className="w-full pl-9 md:w-64"
+                                value={tableState.search}
+                                onChange={(event) => tableState.setSearch(event.target.value)}
+                            />
+                        </div>
+                        {isME && <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={assignedOnly}
+                            onChange={(event) => { setAssignedOnly(event.target.checked); tableState.resetOffset(); }} />Assigned to me ({metaQuery.currentData?.assigned_to_me_count ?? 0})</label>}
+                        <span className="sr-only" role="status" aria-live="polite">
+                            {listQuery.currentData?.total ?? 0} submissions found
+                        </span>
+                        <IconTooltipButton
+                            ref={refreshButton}
+                            label="Refresh"
+                            icon={RefreshCw}
+                            type="button"
+                            onClick={loadSubmissions}
+                            disabled={loading || listQuery.isFetching}
                         />
                     </div>
-                    {isME && <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={assignedOnly}
-                        onChange={(event) => { setAssignedOnly(event.target.checked); tableState.resetOffset(); }} />Assigned to me ({metaQuery.currentData?.assigned_to_me_count ?? 0})</label>}
-                    <span className="sr-only" role="status" aria-live="polite">
-                        {listQuery.currentData?.total ?? 0} submissions found
-                    </span>
-                    <IconTooltipButton
-                        ref={refreshButton}
-                        label="Refresh"
-                        icon={RefreshCw}
-                        type="button"
-                        onClick={loadSubmissions}
-                        disabled={loading || listQuery.isFetching}
-                    />
-                </div>
+                )}
             </div>
 
-            {(loading || statusMessage) ? (
+            {(loading || detailLoading || statusMessage) ? (
                 <div className="shrink-0 text-sm" role={statusKind === 'error' && statusMessage ? 'alert' : 'status'} aria-live="polite">
                     {statusMessage.length > 180 ? (
                         <details className={statusKind === 'error' ? 'text-destructive' : ''}>
@@ -554,16 +825,34 @@ export default function PYPCSSubmissionsReview({
                         </details>
                     ) : (
                         <span className={statusKind === 'error' ? 'text-destructive' : ''}>
-                            {loading ? 'Working... ' : ''}{statusMessage}
+                            {(loading || detailLoading) ? 'Working... ' : ''}{statusMessage}
                         </span>
                     )}
                 </div>
             ) : null}
 
             {metaQuery.isError && <p role="alert" className="text-sm text-destructive">Could not load submission tabs. <Button type="button" variant="outline" onClick={metaQuery.refetch}>Retry</Button></p>}
+            {isDetailView ? (
+                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+                    {detailLoading && !selectedDetail ? (
+                        <div className="flex min-h-[240px] items-center justify-center rounded-md border border-table-border bg-card p-6 text-sm text-muted-foreground" role="status" aria-live="polite">
+                            Loading submission detail...
+                        </div>
+                    ) : null}
+                    {!detailLoading && !selectedDetail ? (
+                        <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-md border border-table-border bg-card p-6 text-center text-sm text-muted-foreground" role="status">
+                            <p>Unable to show this submission.</p>
+                            <Button type="button" size="sm" variant="outline" onClick={() => closeSubmissionDetail()}>
+                                Back to submissions
+                            </Button>
+                        </div>
+                    ) : null}
+                    {selectedDetail ? renderSubmissionDetail() : null}
+                </div>
+            ) : (
             <LazyTabs tabs={tabs} activeKey={requestedTab} loading={!metaQuery.currentData} onChange={() => tableState.resetOffset()} renderPanel={() => (
             <>
-            <div className="min-h-[320px] min-w-0 overflow-auto rounded-md border border-table-border bg-card md:min-h-0 md:flex-1">
+            <div ref={listScrollRef} className="min-h-[320px] min-w-0 overflow-auto rounded-md border border-table-border bg-card md:min-h-0 md:flex-1">
                 {visibleSubmissions.length === 0 ? (
                     <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
                         <p>{listQuery.isError ? 'Unable to load submissions.' : listQuery.isLoading || listQuery.isFetching || loading ? 'Loading submissions...'
@@ -657,16 +946,14 @@ export default function PYPCSSubmissionsReview({
                                         <div className="flex gap-2">
                                             <button
                                                 type="button"
+                                                data-view-submission={item.submission_id}
                                                 className="rounded-md bg-primary px-3 py-1 text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                                                onClick={(event) => {
-                                                    detailTrigger.current = event.currentTarget;
-                                                    loadSubmissionDetail(item.submission_id);
-                                                }}
+                                                onClick={() => openSubmissionDetail(item.submission_id)}
                                             >
                                                 View
                                             </button>
 
-                                            {item.can_edit && (item.status !== 'final' || isAdmin) ? (
+                                            {item.can_edit ? (
                                                 <button
                                                     type="button"
                                                     className="rounded-md border border-status-warning-foreground px-3 py-1 text-status-warning-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
@@ -676,7 +963,7 @@ export default function PYPCSSubmissionsReview({
                                                         )
                                                     }
                                                 >
-                                                    {item.status === 'final' ? 'Edit (admin)' : 'Continue Editing'}
+                                                    {item.status === 'final' ? 'Edit (revise)' : 'Continue Editing'}
                                                 </button>
                                             ) : null}
 
@@ -697,39 +984,7 @@ export default function PYPCSSubmissionsReview({
                 limit={tableState.limit} offset={tableState.offset} onOffsetChange={tableState.setOffset} onLimitChange={tableState.changeLimit} />}
             </>
             )} />
-
-            <Sheet
-                open={Boolean(selectedDetail)}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setSelectedDetail(null);
-                        setPendingDeleteId(null);
-                    }
-                }}
-            >
-                <SheetContent
-                    side="right"
-                    className="flex w-full max-w-none flex-col overflow-hidden p-4 sm:w-[min(90vw,60rem)] sm:max-w-none"
-                    onCloseAutoFocus={(event) => {
-                        event.preventDefault();
-                        const target = detailTrigger.current?.isConnected
-                            ? detailTrigger.current
-                            : refreshButton.current;
-                        target?.focus();
-                        detailTrigger.current = null;
-                    }}
-                >
-                    <SheetHeader className="shrink-0 pr-8 text-left">
-                        <SheetTitle>Submission Detail</SheetTitle>
-                        <SheetDescription>
-                            ID: {selectedDetail?.submission?.submission_id}
-                        </SheetDescription>
-                    </SheetHeader>
-                    <div className="min-h-0 flex-1 overflow-auto">
-                        {renderSubmissionDetail()}
-                    </div>
-                </SheetContent>
-            </Sheet>
+            )}
         </div>
     );
 }

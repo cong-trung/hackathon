@@ -545,15 +545,16 @@ def test_final_after_waiting_me_notifies_owners(env):
     assert final["Subject"].endswith("Quality Matrix review")
 
 
-def test_admin_edit_of_final_is_admin_only_and_sends_no_mail(env):
+def test_final_edit_by_ti_or_admin_sends_no_mail(env):
     sid = _save(env, "admin1", _ti_body("waiting_me")).json()["submission_id"]
     assert _save(env, "me1", _me_body(sid, status="waiting_me")).status_code == 200
     assert _save(env, "admin1", _ti_body("final", submission_id=sid)).status_code == 200
     sent_before = len(env.smtp.sent)
 
     ti_edit = _save(env, "ti1", _ti_body("final", product="TI Edit", submission_id=sid))
-    assert ti_edit.status_code == 403
-    assert ti_edit.json()["detail"]["code"] == "admin_required"
+    assert ti_edit.status_code == 200, ti_edit.text
+    assert ti_edit.json()["previous_id"] == sid
+    assert len(env.smtp.sent) == sent_before
 
     admin_edit = _save(env, "admin1", _ti_body("final", product="Edited Final", submission_id=sid))
     assert admin_edit.status_code == 200, admin_edit.text

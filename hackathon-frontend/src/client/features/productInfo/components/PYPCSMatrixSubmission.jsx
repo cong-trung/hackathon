@@ -36,17 +36,34 @@ import { scrollbarClassName } from '@/shared/utils/scrollbar';
 
 const API_BASE = '/api';
 const MIN_TP_NAME_LENGTH = 7;
+const TP_NAME_MIN_LENGTH_MODULE = 'HDMx_Class';
+const TP_NAME_PATTERN = /^[A-Za-z0-9%]+$/;
+const DATE_MMDDYYYY_PATTERN = /^(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\/(\d{4})$/;
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+// The stored answer stays mm/dd/yyyy; the date picker speaks yyyy-mm-dd.
+function mmddyyyyToIsoDate(value) {
+    const match = DATE_MMDDYYYY_PATTERN.exec(String(value || '').trim());
+    return match ? `${match[3]}-${match[1]}-${match[2]}` : '';
+}
+
+function isoDateToMmddyyyy(value) {
+    const match = ISO_DATE_PATTERN.exec(String(value || '').trim());
+    return match ? `${match[2]}/${match[3]}/${match[1]}` : '';
+}
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const EMAIL_QUESTION_IDS = new Set(['pdo_owner', 'product_group_email']);
 const numberColumn = { width: 48, minWidth: 48, maxWidth: 48, left: 0 };
 const labelColumn = { width: 256, minWidth: 256, maxWidth: 256, left: 48 };
 
-// Shared answers expand to every applicable selected module on save.
-const SHARED_ACROSS_MODULES_QUESTION_IDS = new Set([
+// Shared answers expand to every applicable selected module on save. The backend flags
+// them with is_general_info; the fallback keeps older payloads working.
+const GENERAL_INFO_FALLBACK_IDS = new Set([
     'product_name',
     'product_group_email',
     'product_remark',
     'implementation_stage',
+    'expected_completion_date',
     'xvi_tool_type',
     'fab_technology',
     'segment',
@@ -56,6 +73,12 @@ const SHARED_ACROSS_MODULES_QUESTION_IDS = new Set([
     'foveros',
     'mcp',
 ]);
+
+function isGeneralInfoQuestion(question) {
+    if (!question) return false;
+    if (typeof question.is_general_info === 'boolean') return question.is_general_info;
+    return GENERAL_INFO_FALLBACK_IDS.has(question.question_id);
+}
 const APPLY_TO_ALL_QUESTION_IDS = new Set([
     'prodgroup3', 'backend_test_process_flow', 'package', 'bare_die_lid',
 ]);
@@ -140,7 +163,7 @@ function expandMatrixCells(questions, selectedModules, cells) {
     const expanded = { ...cells };
 
     questions.forEach((question) => {
-        const shared = SHARED_ACROSS_MODULES_QUESTION_IDS.has(question.question_id);
+        const shared = isGeneralInfoQuestion(question);
         if (!shared) {
             return;
         }
@@ -391,7 +414,7 @@ export default function PYPCSMatrixSubmission({
     const selectedModuleDetails = sortedModules.filter((module) =>
         visibleModules.includes(module.module_key),
     );
-    const { isAuthenticated, isAdmin, isME, permissions } = useAuth();
+    const { isAuthenticated, isME, permissions } = useAuth();
     const location = useLocation();
     const locked = !isAuthenticated || (submissionId
         ? !submissionPermissions?.can_edit : !permissions.can_create_product);
@@ -403,12 +426,14 @@ export default function PYPCSMatrixSubmission({
         nsbQuestion, selectedModules, cells,
     )).trim().toUpperCase() === 'Y';
     const sharedQuestions = questions.filter((question) =>
-        SHARED_ACROSS_MODULES_QUESTION_IDS.has(question.question_id)
+        isGeneralInfoQuestion(question)
         && (question.question_id !== 'nsb_comment' || showNsbReason),
     );
     const tableQuestions = questions.filter((question) =>
-        !SHARED_ACROSS_MODULES_QUESTION_IDS.has(question.question_id),
+        !isGeneralInfoQuestion(question),
     );
+    const generalInfoIds = new Set(questions.filter(isGeneralInfoQuestion)
+        .map((question) => question.question_id));
     const expanded = expandMatrixCells(questions, selectedModules, cells);
     const isRequired = (question, moduleKey) =>
         selectedModules.includes(moduleKey)
@@ -466,7 +491,7 @@ export default function PYPCSMatrixSubmission({
         const key = missingKeys[next];
         const moduleKey = key.slice(key.lastIndexOf('__') + 2);
         setMissingIndex(next);
-        if (!SHARED_ACROSS_MODULES_QUESTION_IDS.has(key.split('__')[0])) {
+        if (!generalInfoIds.has(key.split('__')[0])) {
             setVisibleModules((previous) => [...new Set([...previous, moduleKey])]);
         }
         requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -805,7 +830,7 @@ export default function PYPCSMatrixSubmission({
         }
     }
 
-    function validateTpNameLength() {
+    function validateTpNames() {
         const nextErrors = {};
 
         questions.forEach((question) => {
@@ -817,15 +842,73 @@ export default function PYPCSMatrixSubmission({
                 if (!isQuestionApplicableToModule(question, moduleKey)) {
                     return;
                 }
+                if ((role !== 'ALL' && question.role !== role) || !canEditCell(question, moduleKey)) {
+                    return;
+                }
 
                 const cellKey = getCellKey(question.question_id, moduleKey);
                 const value = String(cells[cellKey] || '').trim();
+                if (!value) {
+                    return;
+                }
 
-                if (value && value.length < MIN_TP_NAME_LENGTH) {
-                    nextErrors[cellKey] =
-                        `TP name must be at least ${MIN_TP_NAME_LENGTH} characters`;
+                const problems = [];
+                if (!TP_NAME_PATTERN.test(value)) {
+                    problems.push("TP name may only contain letters, numbers, and '%'");
+                }
+                if (moduleKey.toLowerCase() === TP_NAME_MIN_LENGTH_MODULE.toLowerCase()
+                    && value.length < MIN_TP_NAME_LENGTH) {
+                    problems.push(
+                        `TP name for ${TP_NAME_MIN_LENGTH_MODULE} must be at least ${MIN_TP_NAME_LENGTH} characters`,
+                    );
+                }
+                if (problems.length) {
+                    nextErrors[cellKey] = problems.join('. ');
                 }
             });
+        });
+
+        return nextErrors;
+    }
+
+    function isValidMmDdYyyy(value) {
+        if (!DATE_MMDDYYYY_PATTERN.test(value)) return false;
+        const [month, day, year] = value.split('/').map(Number);
+        const parsed = new Date(Date.UTC(year, month - 1, day));
+        return parsed.getUTCFullYear() === year
+            && parsed.getUTCMonth() === month - 1
+            && parsed.getUTCDate() === day;
+    }
+
+    function validateGeneralInfoValues(nextStatus) {
+        const nextErrors = {};
+        const dateQuestion = questions.find((question) => question.question_id === 'expected_completion_date');
+        const stageQuestion = questions.find((question) => question.question_id === 'implementation_stage');
+        const stageOptions = stageQuestion?.options || [];
+
+        const editableHere = (question, moduleKey) =>
+            isQuestionApplicableToModule(question, moduleKey)
+            && (role === 'ALL' || question.role === role)
+            && canEditCell(question, moduleKey);
+
+        selectedModules.forEach((moduleKey) => {
+            if (dateQuestion && editableHere(dateQuestion, moduleKey)) {
+                const cellKey = getCellKey(dateQuestion.question_id, moduleKey);
+                const value = String(cells[cellKey] || '').trim();
+                if (value && !isValidMmDdYyyy(value)) {
+                    nextErrors[cellKey] =
+                        'Expected completion date must be a valid date in mm/dd/yyyy format';
+                }
+            }
+
+            if (nextStatus !== 'draft' && stageQuestion && editableHere(stageQuestion, moduleKey)) {
+                const cellKey = getCellKey(stageQuestion.question_id, moduleKey);
+                const value = String(cells[cellKey] || '').trim();
+                if (value && stageOptions.length && !stageOptions.includes(value)) {
+                    nextErrors[cellKey] =
+                        `Implementation stage must be one of: ${stageOptions.join(', ')}`;
+                }
+            }
         });
 
         return nextErrors;
@@ -1023,8 +1106,10 @@ export default function PYPCSMatrixSubmission({
 
                 cellErrors[cellKey] = missing.includes(item)
                     ? `${label} is required`
-                    : typeof detail.message === 'string'
-                        ? detail.message : `${label} is invalid`;
+                    : (typeof item.message === 'string' && item.message)
+                        ? item.message
+                        : typeof detail.message === 'string'
+                            ? detail.message : `${label} is invalid`;
                 grouped.set(moduleLabel, [...(grouped.get(moduleLabel) || []), `${item.role || question?.role || 'Unknown'}: ${label}`]);
             });
 
@@ -1060,18 +1145,21 @@ export default function PYPCSMatrixSubmission({
 
     // Validate the matrix and build the save payload; shows the errors and returns null when invalid.
     function buildMatrixPayload(nextStatus) {
-        const tpNameErrors = validateTpNameLength();
+        const tpNameErrors = validateTpNames();
         const requiredErrors =
             nextStatus === 'final' ? validateMatrix() : {};
         const emailErrors = validateEmails(nextStatus === 'final');
+        const generalInfoErrors = validateGeneralInfoValues(nextStatus);
         const nextErrors = { ...requiredErrors, ...validateOperations(nextStatus === 'final'),
-            ...validateMultiselects(nextStatus === 'final'), ...tpNameErrors, ...emailErrors };
+            ...validateMultiselects(nextStatus === 'final'), ...tpNameErrors, ...emailErrors,
+            ...generalInfoErrors };
 
         if (Object.keys(nextErrors).length > 0) {
             setErrors(nextErrors);
             setStatusKind('error');
             setStatusMessage(
                 Object.keys(tpNameErrors).length > 0 || Object.keys(emailErrors).length > 0
+                    || Object.keys(generalInfoErrors).length > 0
                     ? 'Please fix invalid matrix cells.'
                     : 'Please complete required matrix cells.',
             );
@@ -1369,11 +1457,15 @@ export default function PYPCSMatrixSubmission({
         if (savedId) setMailReview(null);
     }
 
-    function renderFieldInput(question, value, onChange, label, errorId, inputKey, disabled = false, inputId) {
+    function renderFieldInput(question, value, onChange, label, errorId, inputKey, disabled = false, inputId, compact = false) {
         const options = question.options || [];
+        const fieldSize = compact ? 'px-1.5 py-0.5 text-xs' : 'px-2 py-1 text-sm';
+        const fieldClass = `w-full rounded border border-input bg-card ${fieldSize}`;
         const invalid = Boolean(errorId);
         const emailField = EMAIL_QUESTION_IDS.has(question.question_id);
-        const hintId = emailField ? `${inputId || inputKey}-hint` : undefined;
+        const dateField = question.field_type === 'date'
+            || question.question_id === 'expected_completion_date';
+        const hintId = emailField || dateField ? `${inputId || inputKey}-hint` : undefined;
         const hasOtherOption = options.includes('Other');
         const isOtherSelected =
             hasOtherOption
@@ -1381,13 +1473,38 @@ export default function PYPCSMatrixSubmission({
             && (value === 'Other' || !options.includes(value));
 
         if (disabled && emailField) {
-            return <output id={inputId} aria-label={label} className="block min-h-8 w-full select-text break-all rounded border px-2 py-1 text-sm">
+            return <output id={inputId} aria-label={label} className={`block ${compact ? 'min-h-7' : 'min-h-8'} w-full select-text break-all rounded border ${fieldSize}`}>
                 {value}
             </output>;
         }
 
+        if (dateField) {
+            if (disabled) {
+                return <output id={inputId} aria-label={label} className={`block ${compact ? 'min-h-7' : 'min-h-8'} w-full rounded border ${fieldSize}`}>
+                    {value || 'Select a date'}
+                </output>;
+            }
+            return (
+                <>
+                    <input
+                        className={fieldClass}
+                        type="date"
+                        id={inputId}
+                        aria-label={label}
+                        aria-invalid={invalid || undefined}
+                        aria-describedby={[errorId, hintId].filter(Boolean).join(' ') || undefined}
+                        value={mmddyyyyToIsoDate(value)}
+                        onChange={(event) => onChange(isoDateToMmddyyyy(event.target.value))}
+                    />
+                    <p id={hintId} className={`${compact ? 'mt-0.5 text-[0.6875rem]' : 'mt-1 text-xs'} text-muted-foreground`}>
+                        {compact ? 'Reminder starts 7 days before due date.' : 'A daily reminder is sent when the date is within 7 days.'}
+                    </p>
+                </>
+            );
+        }
+
         if (disabled && (question.question_id === 'operation' || question.field_type === 'multiselect' || question.field_type === 'select')) {
-            return <output id={inputId} aria-label={label} className="block min-h-8 w-full rounded border px-2 py-1 text-sm">
+            return <output id={inputId} aria-label={label} className={`block ${compact ? 'min-h-7' : 'min-h-8'} w-full rounded border ${fieldSize}`}>
                 {value ? value.split('|').join(', ') : 'Select...'}
             </output>;
         }
@@ -1402,7 +1519,7 @@ export default function PYPCSMatrixSubmission({
             return (
                 <>
                     <select
-                        className="w-full rounded border border-input bg-card px-2 py-1 text-sm"
+                        className={fieldClass}
                         id={inputId}
                         disabled={disabled}
                         aria-label={label}
@@ -1412,6 +1529,9 @@ export default function PYPCSMatrixSubmission({
                         onChange={(event) => onChange(event.target.value)}
                     >
                         <option value="">Select...</option>
+                        {value && !options.includes(value) && !isOtherSelected ? (
+                            <option value={value}>{value} (current value)</option>
+                        ) : null}
                         {options.map((option) => (
                             <option key={option} value={option}>
                                 {option}
@@ -1421,7 +1541,7 @@ export default function PYPCSMatrixSubmission({
 
                     {isOtherSelected ? (
                         <input
-                            className="mt-1 w-full rounded border border-input bg-card px-2 py-1 text-sm"
+                            className={`mt-1 ${fieldClass}`}
                             type="text"
                             readOnly={disabled}
                             aria-label={`Specify other value for ${label}`}
@@ -1439,8 +1559,9 @@ export default function PYPCSMatrixSubmission({
         if (question.field_type === 'textarea') {
             return (
                 <textarea
-                    className="min-h-20 w-full rounded border border-input bg-card px-2 py-1 text-sm"
+                    className={`${compact ? 'min-h-7' : 'min-h-20'} ${fieldClass}`}
                     id={inputId}
+                    rows={compact ? 1 : undefined}
                     readOnly={disabled}
                     aria-label={label}
                     aria-invalid={invalid || undefined}
@@ -1455,7 +1576,7 @@ export default function PYPCSMatrixSubmission({
         return (
             <>
                 <input
-                    className="w-full rounded border border-input bg-card px-2 py-1 text-sm"
+                    className={fieldClass}
                     type="text"
                     inputMode={emailField ? 'email' : undefined}
                     id={inputId}
@@ -1466,12 +1587,13 @@ export default function PYPCSMatrixSubmission({
                     aria-invalid={invalid || undefined}
                     aria-describedby={[errorId, hintId].filter(Boolean).join(' ') || undefined}
                     placeholder={emailField ? 'name@intel.com, team-dl@intel.com'
+                        : question.question_id === 'tp_name' ? 'Letters, digits, % only'
                         : question.question_id === 'nsb_comment' ? 'Explain why this is Non-Synergy-Build' : undefined}
                     value={value}
                     onChange={(event) => onChange(event.target.value)}
                 />
-                {emailField ? <p id={hintId} className="mt-1 text-xs text-muted-foreground">
-                    Separate multiple emails with a comma or semicolon.
+                {emailField ? <p id={hintId} className={`${compact ? 'mt-0.5 text-[0.6875rem]' : 'mt-1 text-xs'} text-muted-foreground`}>
+                    {compact ? 'Comma or semicolon separated.' : 'Separate multiple emails with a comma or semicolon.'}
                 </p> : null}
             </>
         );
@@ -1558,10 +1680,10 @@ export default function PYPCSMatrixSubmission({
                     if (node) fieldRefs.current.set(fieldKey, node);
                     else fieldRefs.current.delete(fieldKey);
                 }); }}
-                className={`min-w-0 space-y-1 ${missing ? 'border-l-2 border-l-status-warning-foreground/70 bg-status-warning/50 pl-2' : ''} ${pulseKey?.startsWith(`${question.question_id}__`) ? 'ring-2 ring-status-warning-foreground motion-safe:animate-pulse' : ''}`}>
+                className={`min-w-0 space-y-0.5 ${missing ? 'border-l-2 border-l-status-warning-foreground/70 bg-status-warning/50 pl-2' : ''} ${pulseKey?.startsWith(`${question.question_id}__`) ? 'ring-2 ring-status-warning-foreground motion-safe:animate-pulse' : ''}`}>
                 {missing ? <span className="sr-only">Required</span> : null}
                 <div className="flex items-center gap-1">
-                    <label htmlFor={inputId} className="min-w-0 break-words text-xs font-medium">
+                    <label htmlFor={inputId} className="min-w-0 break-words text-[0.6875rem] leading-tight font-medium">
                         {label}{(question.required || question.question_id === 'nsb_comment') ? <span className="ml-1 text-destructive">*</span> : null}
                     </label>
                     {renderDescription(question)}
@@ -1569,10 +1691,10 @@ export default function PYPCSMatrixSubmission({
                 {renderFieldInput(
                     question, value,
                     (nextValue) => handleSharedFieldChange(question, nextValue),
-                    label, errorId, undefined, !applicableModules.length || !applicableModules.every((key) => canEditCell(question, key)) || (role !== 'ALL' && question.role !== role), inputId,
+                    label, errorId, undefined, !applicableModules.length || !applicableModules.every((key) => canEditCell(question, key)) || (role !== 'ALL' && question.role !== role), inputId, true,
                 )}
                 {error ? (
-                    <div id={errorId} className="mt-1 text-xs text-destructive">{error}</div>
+                    <div id={errorId} className="mt-0.5 text-xs text-destructive">{error}</div>
                 ) : null}
             </div>
         );
@@ -1713,8 +1835,8 @@ export default function PYPCSMatrixSubmission({
 
             {submissionStatus === 'final' ? (
                 <div className="flex shrink-0 items-center justify-between gap-2 rounded border border-table-border bg-muted px-3 py-2 text-sm">
-                    <span>{isAdmin ? 'Editing final submission' : 'Only admins can edit final submissions'}</span>
-                    {isAdmin && <label className="flex items-center gap-2">Reason for edit (optional)
+                    <span>{locked ? 'Only TI or admins can edit final submissions' : 'Editing final submission — saving creates a linked revision'}</span>
+                    {!locked && <label className="flex items-center gap-2">Reason for edit (optional)
                         <input className="rounded border bg-background px-2 py-1" value={editReason}
                             onChange={(event) => setEditReason(event.target.value)} />
                     </label>}
@@ -1805,18 +1927,18 @@ export default function PYPCSMatrixSubmission({
             ) : null}
 
             {sharedQuestions.length || modules.length ? (
-                <div className="grid shrink-0 grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2 xl:grid-cols-3">
-                    <div className="min-w-0 space-y-1">
-                        <span id={`${instanceId}-applicable-label`} className="text-xs font-medium">Applicable modules</span>
+                <div className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-1.5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                    <div className="min-w-0 space-y-0.5">
+                        <span id={`${instanceId}-applicable-label`} className="block text-[0.6875rem] leading-tight font-medium">Applicable modules</span>
                         <Popover open={applicableOpen} onOpenChange={setApplicableOpen}>
                             <PopoverTrigger asChild>
-                                <Button type="button" variant="outline" className="w-full min-w-0 justify-between font-normal"
+                                <Button type="button" variant="outline" className="h-7 w-full min-w-0 justify-between px-1.5 py-0 text-xs font-normal [&_svg]:size-3.5"
                                     aria-labelledby={`${instanceId}-applicable-label`}
                                     disabled={locked || loading || !modules.length}>
                                     <span className="truncate">{selectedModules.length
                                         ? `${selectedModules.length} applicable: ${selectedModules.join(', ')}`
                                         : 'Select applicable modules'}</span>
-                                    <ChevronsUpDown className="ml-2 size-4 shrink-0" aria-hidden="true" />
+                                    <ChevronsUpDown className="ml-2 shrink-0" aria-hidden="true" />
                                 </Button>
                             </PopoverTrigger>
                             <PopoverContent align="start" className="w-64 p-0">

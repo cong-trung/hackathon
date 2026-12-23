@@ -19,16 +19,17 @@ mcp,0,MCP? (Y/N),MCP? (Y/N),Multi chip package - products have multiple dies?,TI
 package,0,Package (BGA/LGA),Package (BGA/LGA),,TI,select,Y,13,BGA|LGA|Other,,Common/base field
 bare_die_lid,0,Bare die or Lid product?,Bare die or Lid product?,,TI,select,Y,14,Bare die|Lidded|Other,,Common/base field
 foveros,0,Foveros or Non-Foveros,Foveros or Non-Foveros,,TI,select,Y,15,Foveros|Non-Foveros,,Common/base field
-implementation_stage,0,Implementation stage - QS timeline,Implementation stage - QS timeline,,TI,text,Y,16,,,Common/base field
-segment,0,Segment,Segment,Client mobile/Client Desktop/5G/SOC/Server/Graphic/Chipset(PCH)/ Thunderbolt?,TI,select,Y,17,Client mobile|Client Desktop|5G|SOC|Server|Graphic|Chipset(PCH)|Thunderbolt|Other,,Common/base field
-xvi_tool_type,0,xVI tool type (DVI/TRI/ADVI/...),xVI tool type,,TI,select,Y,18,DVI|TRI|ADVI|Other,,Common/base field
-fab_technology,0,Fab Technology,Fab Technology,,TI,text,Y,19,,,Common/base field
-lts_ball,0,LTS ball product? (Y/N),LTS ball product? (Y/N),,TI,select,Y,20,Y|N,,Common/base field
-hdmx_ap_pan,3.4.5.6,HDMx AP Pan (CX1/TSP/HPT/...),HDMx AP Pan,,ME,select,Y,21,CX1|TSP|HPT|Other,"selected_modules contains any of HDMx_AHMT,HDMx_Class,HDMx_Cfuse,HDMx_EQA",HDMx-specific ME-owned question
+implementation_stage,0,Implementation stage,Implementation stage,Product implementation stage (ES/QS/PRQ/HVM).,TI,select,Y,16,ES|QS|PRQ|HVM,,Common/base field
+expected_completion_date,0,Expected completion date (mm/dd/yyyy),Expected completion date (mm/dd/yyyy),Target completion date in mm/dd/yyyy format; triggers a daily reminder when the due date is within 7 days.,TI,date,Y,17,,,Common/base field
+segment,0,Segment,Segment,Client mobile/Client Desktop/5G/SOC/Server/Graphic/Chipset(PCH)/ Thunderbolt?,TI,select,Y,18,Client mobile|Client Desktop|5G|SOC|Server|Graphic|Chipset(PCH)|Thunderbolt|Other,,Common/base field
+xvi_tool_type,0,xVI tool type (DVI/TRI/ADVI/...),xVI tool type,,TI,select,Y,19,DVI|TRI|ADVI|Other,,Common/base field
+fab_technology,0,Fab Technology,Fab Technology,,TI,text,Y,20,,,Common/base field
+lts_ball,0,LTS ball product? (Y/N),LTS ball product? (Y/N),,TI,select,Y,21,Y|N,,Common/base field
+hdmx_ap_pan,3.4.5.6,HDMx AP Pan (CX1/TSP/HPT/...),HDMx AP Pan,,ME,select,Y,22,CX1|TSP|HPT|Other,"selected_modules contains any of HDMx_AHMT,HDMx_Class,HDMx_Cfuse,HDMx_EQA",HDMx-specific ME-owned question
 edm_check_enable,3.4.5.6,HDMx EDM check enable in DC Fail Flow?,HDMx EDM check enable in DC Fail Flow?,"HDMx ME to check, ensure TP follow TP standard for EDM flow)
-https://wiki.ith.intel.com/display/ClassTPWiki/Class+EDM#ClassEDM-TestProgramImplementation",ME,select,N,22,Y|N,"selected_modules contains any of HDMx_AHMT,HDMx_Class,HDMx_Cfuse,HDMx_EQA",HDMx-specific question mentioned as dependency example
-ppv_sw_platform,9,PPV_SW Platform,PPV_SW Platform,STHI legacy/SST/Aguila,ME,multiselect,N,23,STHI legacy|SST|Aguila|Other,selected_modules contains STHI,STHI/PPV related question
-fusion_or_apse,9,Fusion or APSE,Fusion or APSE,,ME,select,N,24,Fusion|APSE|Other,selected_modules contains STHI,STHI/PPV related question
-socket_type,9,Socket Type,Socket Type,,ME,text,N,25,,selected_modules contains STHI,STHI/PPV related question
-thermal_technology,9,Thermal Technology,Thermal Technology,VCTIM/LTIM/Dry Contact,ME,select,N,26,VCTIM|LTIM|Dry Contact|Other,selected_modules contains STHI,STHI/PPV related question
-hsx_placeholder,10,HSX TBD,HSX TBD,Placeholder because HSX details are still TBD,TI,text,N,27,,selected_modules contains HSX,Placeholder for future HSX questions
+https://wiki.ith.intel.com/display/ClassTPWiki/Class+EDM#ClassEDM-TestProgramImplementation",ME,select,N,23,Y|N,"selected_modules contains any of HDMx_AHMT,HDMx_Class,HDMx_Cfuse,HDMx_EQA",HDMx-specific question mentioned as dependency example
+ppv_sw_platform,9,PPV_SW Platform,PPV_SW Platform,STHI legacy/SST/Aguila,ME,multiselect,N,24,STHI legacy|SST|Aguila|Other,selected_modules contains STHI,STHI/PPV related question
+fusion_or_apse,9,Fusion or APSE,Fusion or APSE,,ME,select,N,25,Fusion|APSE|Other,selected_modules contains STHI,STHI/PPV related question
+socket_type,9,Socket Type,Socket Type,,ME,text,N,26,,selected_modules contains STHI,STHI/PPV related question
+thermal_technology,9,Thermal Technology,Thermal Technology,VCTIM/LTIM/Dry Contact,ME,select,N,27,VCTIM|LTIM|Dry Contact|Other,selected_modules contains STHI,STHI/PPV related question
+hsx_placeholder,10,HSX TBD,HSX TBD,Placeholder because HSX details are still TBD,TI,text,N,28,,selected_modules contains HSX,Placeholder for future HSX questions

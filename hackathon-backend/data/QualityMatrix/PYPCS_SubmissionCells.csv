@@ -14,21 +14,6 @@ a0317059-302f-45dc-8706-43732d49a0d7,segment,"",TI,Client,2026-08-19T01:49:29Z,c
 a0317059-302f-45dc-8706-43732d49a0d7,xvi_tool_type,"",TI,DVI,2026-08-19T01:49:29Z,current_user
 a0317059-302f-45dc-8706-43732d49a0d7,fab_technology,"",TI,Intel7,2026-08-19T01:49:29Z,current_user
 a0317059-302f-45dc-8706-43732d49a0d7,lts_ball,"",TI,N,2026-08-19T01:49:29Z,current_user
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,LCBI,TI,DG2-128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,HDMx_Class,TI,DG2-128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,HDMx_Cfuse,TI,DG2-128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,HDMx_EQA,TI,DG2-128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,STHI,TI,DG2-128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,LCBI,TI,DG128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,HDMx_Class,TI,DG128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,HDMx_Cfuse,TI,DG128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,HDMx_EQA,TI,DG128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,STHI,TI,DG128,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,LCBI,TI,7462|7463|7464,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,HDMx_Class,TI,6261|6262|6212|6215,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,HDMx_Cfuse,TI,6197,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,HDMx_EQA,TI,6242|6260|6208|6243|6258,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,STHI,TI,7295|7980|7297,"",quality_matrix_xlsx_import
 dc8b8bed-95ed-4b39-bda8-8756460bdc65,tp_name,LCBI,ME,"Class: DG2%
 PPV: DG2BB%","",quality_matrix_xlsx_import
 dc8b8bed-95ed-4b39-bda8-8756460bdc65,tp_name,HDMx_Class,ME,"Class: DG2%
@@ -39,25 +24,6 @@ dc8b8bed-95ed-4b39-bda8-8756460bdc65,tp_name,HDMx_EQA,ME,"Class: DG2%
 PPV: DG2BB%","",quality_matrix_xlsx_import
 dc8b8bed-95ed-4b39-bda8-8756460bdc65,tp_name,STHI,ME,"Class: DG2%
 PPV: DG2BB%","",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,process_step,HDMx_Class,TI,Class hot|Class cold,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,process_step,HDMx_Cfuse,TI,Fuse,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,process_step,HDMx_EQA,TI,EQA hot|EQA cold,"",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,backend_test_process_flow,HDMx_Class,TI,"c. CFUSE before PPV/ EQA
-Change to 1 step FACT, TP target release on WW47.5","",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,backend_test_process_flow,HDMx_Cfuse,TI,"c. CFUSE before PPV/ EQA
-Change to 1 step FACT, TP target release on WW47.5","",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,backend_test_process_flow,HDMx_EQA,TI,"c. CFUSE before PPV/ EQA
-Change to 1 step FACT, TP target release on WW47.5","",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,LCBI,TI,"QS-ww35
-PRQ-ww42","",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,HDMx_Class,TI,"QS-ww35
-PRQ-ww42","",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,HDMx_Cfuse,TI,"QS-ww35
-PRQ-ww42","",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,HDMx_EQA,TI,"QS-ww35
-PRQ-ww42","",quality_matrix_xlsx_import
-dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,STHI,TI,"QS-ww35
-PRQ-ww42","",quality_matrix_xlsx_import
 b9259206-598c-4fb4-877e-24b4f52fa1c0,product_name,HDMx_Class,TI,Alder Lake P682,"",quality_matrix_xlsx_import
 b9259206-598c-4fb4-877e-24b4f52fa1c0,product_name,HDMx_Cfuse,TI,Alder Lake P682,"",quality_matrix_xlsx_import
 b9259206-598c-4fb4-877e-24b4f52fa1c0,product_name,HDMx_EQA,TI,Alder Lake P682,"",quality_matrix_xlsx_import
@@ -7034,21 +7000,6 @@ c12e144f-c17f-40bb-82fe-30ff9a3bbf6c,segment,LCBI,TI,Client Desktop,"",admin
 c12e144f-c17f-40bb-82fe-30ff9a3bbf6c,xvi_tool_type,LCBI,TI,DVI,"",admin
 c12e144f-c17f-40bb-82fe-30ff9a3bbf6c,fab_technology,LCBI,TI,AAA,"",admin
 c12e144f-c17f-40bb-82fe-30ff9a3bbf6c,lts_ball,LCBI,TI,N,"",admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,LCBI,TI,DG2-512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,HDMx_Class,TI,DG2-512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,HDMx_Cfuse,TI,DG2-512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,HDMx_EQA,TI,DG2-512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,STHI,TI,DG2-512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,LCBI,TI,DG512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,HDMx_Class,TI,DG512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,HDMx_Cfuse,TI,DG512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,HDMx_EQA,TI,DG512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,STHI,TI,DG512,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,LCBI,TI,7460|7462|7463|7465,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,HDMx_Class,TI,6261|6262|6212|6215,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,HDMx_Cfuse,TI,6197,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,HDMx_EQA,TI,6242|6260|6208|6243|6258,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,STHI,TI,7295|7980|7297,2026-11-20T07:38:53Z,admin
 1be7b0bf-995a-4248-b9a0-d49986fca61c,tp_name,LCBI,ME,"LCBI: DG2512%
 Class: DG2%
 PPV: DG2CB%",2026-11-20T07:38:53Z,admin
@@ -7064,25 +7015,6 @@ PPV: DG2CB%",2026-11-20T07:38:53Z,admin
 1be7b0bf-995a-4248-b9a0-d49986fca61c,tp_name,STHI,ME,"LCBI: DG2512%
 Class: DG2%
 PPV: DG2CB%",2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,process_step,HDMx_Class,TI,Class hot|Class cold,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,process_step,HDMx_Cfuse,TI,Fuse,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,process_step,HDMx_EQA,TI,EQA hot|EQA cold,2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,backend_test_process_flow,HDMx_Class,TI,"c. CFUSE before PPV/ EQA
-FACT: not yet finalize -> trending is no -> TBD",2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,backend_test_process_flow,HDMx_Cfuse,TI,"c. CFUSE before PPV/ EQA
-FACT: not yet finalize -> trending is no -> TBD",2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,backend_test_process_flow,HDMx_EQA,TI,"c. CFUSE before PPV/ EQA
-FACT: not yet finalize -> trending is no -> TBD",2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,LCBI,TI,"QS-ww41
-PRQ-ww49",2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,HDMx_Class,TI,"QS-ww41
-PRQ-ww49",2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,HDMx_Cfuse,TI,"QS-ww41
-PRQ-ww49",2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,HDMx_EQA,TI,"QS-ww41
-PRQ-ww49",2026-11-20T07:38:53Z,admin
-1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,STHI,TI,"QS-ww41
-PRQ-ww49",2026-11-20T07:38:53Z,admin
 37269255-fb15-4f08-a1b0-dc16c8e71ab3,product_name,LCBI,TI,DG2-512,2026-11-27T03:49:52Z,admin
 37269255-fb15-4f08-a1b0-dc16c8e71ab3,product_name,HDMx_Class,TI,DG2-512,2026-11-27T03:49:52Z,admin
 37269255-fb15-4f08-a1b0-dc16c8e71ab3,product_group_email,LCBI,TI,anh.minh.phan@intel.com,2026-11-27T03:49:52Z,admin
@@ -7143,3 +7075,108 @@ PRQ-ww49",2026-11-27T03:49:52Z,admin
 4a8b6fee-1f07-411b-b731-9f8b2aef1961,xvi_tool_type,LCBI,TI,DVI,"",admin
 4a8b6fee-1f07-411b-b731-9f8b2aef1961,fab_technology,LCBI,TI,AAA,"",admin
 4a8b6fee-1f07-411b-b731-9f8b2aef1961,lts_ball,LCBI,TI,N,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,product_name,LCBI,TI,Retry,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,product_group_email,LCBI,TI,anh.minh.phan@intel.com,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,product_remark,LCBI,TI,AAAA,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,pdo_owner,LCBI,TI,anh.minh.phan@intel.com,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,prodgroup3,LCBI,TI,ADLG601,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,operation,LCBI,TI,7460,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,tp_name,LCBI,ME,anh.minh.phan@intel.com,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,nsb,LCBI,TI,N,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,mcp,LCBI,TI,Y,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,package,LCBI,TI,LGA,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,bare_die_lid,LCBI,TI,Bare die,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,foveros,LCBI,TI,Foveros,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,implementation_stage,LCBI,TI,AAA,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,segment,LCBI,TI,Client Desktop,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,xvi_tool_type,LCBI,TI,DVI,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,fab_technology,LCBI,TI,AAA,"",admin
+bad18258-3098-43b2-9d56-1f618f5b6450,lts_ball,LCBI,TI,N,"",admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,LCBI,TI,DG2-128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,HDMx_Class,TI,DG2-128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,HDMx_Cfuse,TI,DG2-128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,HDMx_EQA,TI,DG2-128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,product_name,STHI,TI,DG2-128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,LCBI,TI,DG128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,HDMx_Class,TI,DG128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,HDMx_Cfuse,TI,DG128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,HDMx_EQA,TI,DG128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,prodgroup3,STHI,TI,DG128,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,LCBI,TI,7462|7463|7464,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,HDMx_Class,TI,6261|6262|6212|6215,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,HDMx_Cfuse,TI,6197,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,HDMx_EQA,TI,6242|6260|6208|6243|6258,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,operation,STHI,TI,7295|7980|7297,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,process_step,HDMx_Class,TI,Class hot|Class cold,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,process_step,HDMx_Cfuse,TI,Fuse,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,process_step,HDMx_EQA,TI,EQA hot|EQA cold,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,backend_test_process_flow,HDMx_Class,TI,"c. CFUSE before PPV/ EQA
+Change to 1 step FACT, TP target release on WW47.5",2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,backend_test_process_flow,HDMx_Cfuse,TI,"c. CFUSE before PPV/ EQA
+Change to 1 step FACT, TP target release on WW47.5",2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,backend_test_process_flow,HDMx_EQA,TI,"c. CFUSE before PPV/ EQA
+Change to 1 step FACT, TP target release on WW47.5",2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb,LCBI,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb,HDMx_Class,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb,HDMx_Cfuse,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb,HDMx_EQA,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb,STHI,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb_comment,LCBI,TI,aloha,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb_comment,HDMx_Class,TI,aloha,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb_comment,HDMx_Cfuse,TI,aloha,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb_comment,HDMx_EQA,TI,aloha,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,nsb_comment,STHI,TI,aloha,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,mcp,LCBI,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,mcp,HDMx_Class,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,mcp,HDMx_Cfuse,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,mcp,HDMx_EQA,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,mcp,STHI,TI,Y,2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,LCBI,TI,"QS-ww35
+PRQ-ww42",2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,HDMx_Class,TI,"QS-ww35
+PRQ-ww42",2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,HDMx_Cfuse,TI,"QS-ww35
+PRQ-ww42",2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,HDMx_EQA,TI,"QS-ww35
+PRQ-ww42",2026-12-23T02:59:58Z,admin
+dc8b8bed-95ed-4b39-bda8-8756460bdc65,implementation_stage,STHI,TI,"QS-ww35
+PRQ-ww42",2026-12-23T02:59:58Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,LCBI,TI,DG2-512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,HDMx_Class,TI,DG2-512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,HDMx_Cfuse,TI,DG2-512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,HDMx_EQA,TI,DG2-512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,product_name,STHI,TI,DG2-512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,LCBI,TI,DG512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,HDMx_Class,TI,DG512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,HDMx_Cfuse,TI,DG512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,HDMx_EQA,TI,DG512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,prodgroup3,STHI,TI,DG512,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,LCBI,TI,7460|7462|7463|7465,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,HDMx_Class,TI,6261|6262|6212|6215,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,HDMx_Cfuse,TI,6197,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,HDMx_EQA,TI,6242|6260|6208|6243|6258,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,operation,STHI,TI,7295|7980|7297,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,process_step,HDMx_Class,TI,Class hot|Class cold,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,process_step,HDMx_Cfuse,TI,Fuse,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,process_step,HDMx_EQA,TI,EQA hot|EQA cold,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,backend_test_process_flow,HDMx_Class,TI,"c. CFUSE before PPV/ EQA
+FACT: not yet finalize -> trending is no -> TBD",2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,backend_test_process_flow,HDMx_Cfuse,TI,"c. CFUSE before PPV/ EQA
+FACT: not yet finalize -> trending is no -> TBD",2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,backend_test_process_flow,HDMx_EQA,TI,"c. CFUSE before PPV/ EQA
+FACT: not yet finalize -> trending is no -> TBD",2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,nsb,LCBI,TI,Y,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,nsb,HDMx_Class,TI,Y,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,nsb,HDMx_Cfuse,TI,Y,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,nsb,HDMx_EQA,TI,Y,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,nsb,STHI,TI,Y,2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,LCBI,TI,"QS-ww41
+PRQ-ww49",2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,HDMx_Class,TI,"QS-ww41
+PRQ-ww49",2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,HDMx_Cfuse,TI,"QS-ww41
+PRQ-ww49",2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,HDMx_EQA,TI,"QS-ww41
+PRQ-ww49",2026-12-23T03:00:11Z,admin
+1be7b0bf-995a-4248-b9a0-d49986fca61c,implementation_stage,STHI,TI,"QS-ww41
+PRQ-ww49",2026-12-23T03:00:11Z,admin

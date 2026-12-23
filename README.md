@@ -264,6 +264,14 @@ source products or actions are removed.
 
 ## Further Documentation
 
+- [Agent docs index](docs/00-master.md) - start here; task routing and reading order
+- [Archived user guide](docs/archive/USER_GUIDE.md)
+- [Archived architecture](docs/archive/ARCHITECTURE.md)
+- [Archived API endpoints](docs/archive/API_ENDPOINTS.md)
+- [Archived data model](docs/archive/DATA_MODEL.md)
 - [Backend instructions](hackathon-backend/AGENTS.md)
 - [Frontend instructions](hackathon-frontend/AGENTS.md)
 - [Frontend README](hackathon-frontend/README.md)
+
+
+

@@ -94,6 +94,31 @@ QUALITY_MATRIX_MAIL_ALLOWED_DOMAINS = frozenset(
     if domain.strip()
 )
 
+# Daily "expected completion date" (QS timeline) reminders: one mail per due ticket per day
+# while the date is within QUALITY_MATRIX_DUE_REMINDER_DAYS days (0 = due today).
+QUALITY_MATRIX_DUE_REMINDER_ENABLED = os.getenv(
+    "QUALITY_MATRIX_DUE_REMINDER_ENABLED", "true"
+).strip().lower() in {"1", "true", "yes", "on"}
+try:
+    QUALITY_MATRIX_DUE_REMINDER_DAYS = max(
+        0, int(os.getenv("QUALITY_MATRIX_DUE_REMINDER_DAYS", "7"))
+    )
+except ValueError:
+    QUALITY_MATRIX_DUE_REMINDER_DAYS = 7
+try:
+    QUALITY_MATRIX_DUE_REMINDER_CHECK_INTERVAL_SECONDS = max(
+        60, int(os.getenv("QUALITY_MATRIX_DUE_REMINDER_CHECK_INTERVAL_SECONDS", "3600"))
+    )
+except ValueError:
+    QUALITY_MATRIX_DUE_REMINDER_CHECK_INTERVAL_SECONDS = 3600
+QUALITY_MATRIX_DUE_REMINDER_STATUSES = frozenset(
+    part.strip().lower()
+    for part in os.getenv(
+        "QUALITY_MATRIX_DUE_REMINDER_STATUSES", "draft,waiting_me,final"
+    ).split(",")
+    if part.strip()
+)
+
 
 def is_allowed_email_domain(address: str) -> bool:
     """True when the address domain equals or is a subdomain of an allowed mail domain."""

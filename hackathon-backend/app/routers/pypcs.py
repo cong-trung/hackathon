@@ -13,6 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from app.auth import (
     OWNER_SCOPED_ROLES,
     ROLE_ADMIN,
+    ROLE_TI,
     find_user,
     get_optional_user,
     require_action_item_editor,
@@ -62,8 +63,12 @@ from app.services.pypcs_service import (
     ACTION_ITEM_APPLICABILITY_FIELDS,
     ACTION_ITEM_HEADERS,
     PYPCS_ACTION_ITEMS_FILE,
+    EXPECTED_COMPLETION_DATE_QUESTION_ID,
+    IMPLEMENTATION_STAGE_QUESTION_ID,
+    MIN_TP_NAME_LENGTH,
     build_action_item_options,
     build_pypcs_visible_questions,
+    build_submission_general_info,
     canonical_multiselect_answer,
     canonical_module_group,
     canonical_module_key,
@@ -71,6 +76,8 @@ from app.services.pypcs_service import (
     normalize_pypcs_map,
     normalize_pypcs_module,
     normalize_pypcs_question,
+    parse_expected_completion_date,
+    tp_name_validation_error,
 )
 from app.services.change_log import (
     ACTION_ITEM_LOG_FIELDS,
@@ -108,8 +115,6 @@ from app.services.submission_history import (
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# TP name must be a real identifier, not a short placeholder.
-MIN_TP_NAME_LENGTH = 7
 EMAIL_LIST_QUESTION_IDS = ("pdo_owner", "product_group_email")
 MAX_EMAIL_LIST_ADDRESSES = 10
 PYPCS_SUBMISSION_CELL_HEADERS = [
@@ -702,6 +707,21 @@ def _stored_answers_outside_scope(req: PYPCSMatrixSubmissionRequest) -> dict[tup
     return answers
 
 
+def _owned_folded_modules_for_save(
+    req: PYPCSMatrixSubmissionRequest, user: dict
+) -> set[str]:
+    """Modules an owner-scoped (ME / Quality Rep) user may edit on this ticket."""
+    submission_id = value_to_str(req.submission_id)
+    email = value_to_str(user.get("email", "")).strip().casefold()
+    if not submission_id or not email:
+        return set()
+    return me_owned_folded(
+        build_owner_index(read_optional_csv(PYPCS_SUBMISSION_CELLS_FILE)),
+        submission_id,
+        email,
+    )
+
+
 def matrix_submission_versions(
     submission: dict[str, str],
     cells: list[dict[str, str]],
@@ -789,8 +809,11 @@ def _persist_matrix_submission(
         if existing_submission and normalize_status(
             existing_submission.get("status", "")
         ) == "final":
-            if user_role != "admin":
-                raise HTTPException(status_code=403, detail={"code": "admin_required"})
+            # Final tickets are immutable: TI and admin may both save a linked revision.
+            if user_role not in {ROLE_ADMIN, ROLE_TI}:
+                raise HTTPException(
+                    status_code=403, detail={"code": "final_edit_forbidden"}
+                )
 
         previous_id = ""
         is_revision = False
@@ -1590,8 +1613,20 @@ def get_pypcs_submission_detail(
                 "source_rule": value_to_str(mapping.get("source_rule", "")),
                 "updated_at": value_to_str(row.get("updated_at", "")),
                 "updated_by": value_to_str(row.get("updated_by", "")),
+                "is_general_info": bool(question.get("is_general_info", False)),
+                "sort_order": question.get("sort_order", 0),
             }
         )
+
+    module_order = {
+        module.casefold(): index for index, module in enumerate(selected_modules)
+    }
+    cells.sort(
+        key=lambda cell: (
+            cell.get("sort_order", 0),
+            module_order.get(cell["module_key"].casefold(), len(module_order)),
+        )
+    )
 
     return {
         "submission": {
@@ -1615,6 +1650,9 @@ def get_pypcs_submission_detail(
         "answers": answers,
         "cell_count": len(cells),
         "cells": cells,
+        "general_info": build_submission_general_info(
+            questions_by_id, module_cells, answer_cells, submission, selected_modules
+        ),
         "superseded_by": next(
             (
                 value_to_str(row.get("submission_id", ""))
@@ -2268,6 +2306,14 @@ def create_pypcs_matrix_submission(
                 [],
             )
             answer = normalize_operation_answer(answer, module_options)
+        elif question_id == IMPLEMENTATION_STAGE_QUESTION_ID:
+            options = question.get("options", [])
+            matched_option = next(
+                (option for option in options if option.casefold() == answer.casefold()),
+                None,
+            )
+            if matched_option is not None:
+                answer = matched_option
 
         mapping = mapping_by_pair.get((question_id, module_key), {})
 
@@ -2288,29 +2334,67 @@ def create_pypcs_matrix_submission(
 
         submitted_pair_to_answer[(question_id, module_key)] = answer
 
-    # TP name must always be a real value once typed, draft or not.
-    short_tp_names = [
-        cell for cell in submitted_cells
-        if cell["question_id"] == "tp_name"
-        and cell["answer"]
-        and len(cell["answer"]) < MIN_TP_NAME_LENGTH
-    ]
+    # TP name / implementation stage / expected completion date rules. Only non-empty
+    # answers are checked. Owner-scoped users (ME / Quality Rep) own only some modules and
+    # re-submit stored ME cells from the others, so those modules are left out.
+    owned_for_validation: set[str] | None = None
+    if user.get("role") in OWNER_SCOPED_ROLES:
+        owned_for_validation = _owned_folded_modules_for_save(req, user)
 
-    if short_tp_names:
+    stage_options = questions_by_id.get(IMPLEMENTATION_STAGE_QUESTION_ID, {}).get(
+        "options", []
+    )
+    invalid_cells: list[dict[str, str]] = []
+
+    for cell in submitted_cells:
+        question_id = cell["question_id"]
+        answer = cell["answer"]
+        if not answer:
+            continue
+
+        module_key = cell["module_key"]
+
+        if (
+            owned_for_validation is not None
+            and module_key.casefold() not in owned_for_validation
+        ):
+            continue
+
+        message = ""
+
+        if question_id == "tp_name":
+            message = tp_name_validation_error(answer, module_key) or ""
+        elif question_id == EXPECTED_COMPLETION_DATE_QUESTION_ID:
+            if parse_expected_completion_date(answer) is None:
+                message = (
+                    "Expected completion date must be a valid date in mm/dd/yyyy format."
+                )
+        elif question_id == IMPLEMENTATION_STAGE_QUESTION_ID and req.status != "draft":
+            if stage_options and answer not in stage_options:
+                message = (
+                    f"Implementation stage must be one of: {', '.join(stage_options)}."
+                )
+
+        if message:
+            invalid_cells.append(
+                {
+                    "question_id": question_id,
+                    "module_key": module_key,
+                    "message": message,
+                }
+            )
+
+    if invalid_cells:
+        messages = sorted({item["message"] for item in invalid_cells})
         raise HTTPException(
             status_code=400,
             detail={
                 "message": (
-                    f"TP name must be at least {MIN_TP_NAME_LENGTH} "
-                    "characters long."
+                    messages[0]
+                    if len(messages) == 1
+                    else "One or more matrix cells have invalid values."
                 ),
-                "invalid_cells": [
-                    {
-                        "question_id": "tp_name",
-                        "module_key": cell["module_key"],
-                    }
-                    for cell in short_tp_names
-                ],
+                "invalid_cells": invalid_cells,
             },
         )
 

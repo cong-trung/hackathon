@@ -46,6 +46,7 @@ export function authErrorMessage(error) {
         email_required_for_me: 'An email address is required before assigning the ME or Quality Rep role.',
         user_not_active: 'Only active accounts can change roles.',
         me_cannot_change_status: 'ME users can save changes but cannot change submission status.',
+        final_edit_forbidden: 'Only TI or admins can edit final submissions.',
         forbidden_fields: 'Some fields are not editable for your assigned modules.',
         me_cannot_create: 'ME users cannot create new submissions. Open an assigned submission to edit.',
         me_no_owned_modules: 'Your email is not listed as a PdO owner for this submission.',

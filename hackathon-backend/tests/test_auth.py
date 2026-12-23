@@ -233,7 +233,7 @@ def test_write_uses_authenticated_identity():
         assert audit_rows[-1]["path"] == "/pypcs/action-items"
 
 
-def test_final_submission_changes_require_admin():
+def test_final_submission_changes_require_ti_or_admin():
     shutil.rmtree(TEST_DATA_DIR, ignore_errors=True)
     with TestClient(app) as client:
         admin = admin_headers(client)
@@ -312,11 +312,12 @@ def test_final_submission_changes_require_admin():
                 }
             ],
         }
-        denied_edit = client.post(
+        # TI (the "editor" role) may also edit a final ticket: it files a linked revision.
+        ti_edit = client.post(
             "/pypcs/matrix-submission", headers=editor, json=edit_payload
         )
-        assert denied_edit.status_code == 403
-        assert denied_edit.json()["detail"]["code"] == "admin_required"
+        assert ti_edit.status_code == 200
+        assert ti_edit.json()["previous_id"] == "final-1"
         allowed_edit = client.post(
             "/pypcs/matrix-submission", headers=admin, json=edit_payload
         )
