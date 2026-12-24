@@ -210,15 +210,16 @@
 .auth-card-3d {
     width: 440px;
     max-width: 100%;
-    /* Full size on tall screens, shorter on laptops so the card stays fully visible;
-       the 490px floor still fits the taller log-in face without inner scrolling. */
-    height: clamp(490px, calc(100dvh - 230px), 540px);
     perspective: 800px;
 }
 .auth-card-3d__wrapper {
     position: relative;
+    display: grid;
     width: 100%;
-    height: 100%;
+    /* Full size on tall screens, shorter on laptops so the card stays fully visible;
+       the 490px floor fits the default log-in face while allowing the front face to
+       grow when SSO controls or error notices are shown. */
+    min-height: clamp(490px, calc(100dvh - 230px), 540px);
     transform-style: preserve-3d;
     transition: transform 600ms ease-out;
 }
@@ -226,8 +227,6 @@
     transform: rotateY(180deg);
 }
 .auth-face {
-    position: absolute;
-    inset: 0;
     overflow: hidden;
     border-radius: 6px;
     -webkit-transform-style: preserve-3d;
@@ -235,7 +234,16 @@
     -webkit-backface-visibility: hidden;
     backface-visibility: hidden;
 }
+.auth-face--front {
+    position: relative;
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    transform: rotateY(0deg);
+}
 .auth-face--back {
+    position: absolute;
+    inset: 0;
     transform: rotateY(180deg);
 }
 .auth-planks {

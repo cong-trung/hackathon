@@ -34,6 +34,8 @@ if QUALITY_MATRIX_AUTH_SECRET and len(QUALITY_MATRIX_AUTH_SECRET) < 32:
     raise ValueError(
         "QUALITY_MATRIX_AUTH_SECRET must be at least 32 characters when set."
     )
+# True only when the operator supplied the secret; the random fallback below does not count.
+AUTH_SECRET_EXPLICIT = bool(QUALITY_MATRIX_AUTH_SECRET)
 if not QUALITY_MATRIX_AUTH_SECRET:
     QUALITY_MATRIX_AUTH_SECRET = secrets.token_urlsafe(48)
     logging.getLogger(__name__).warning(
@@ -47,6 +49,38 @@ except ValueError:
     QUALITY_MATRIX_TOKEN_TTL_HOURS = 12
 QUALITY_MATRIX_ADMIN_USERNAME = os.getenv("QUALITY_MATRIX_ADMIN_USERNAME", "").strip()
 QUALITY_MATRIX_ADMIN_PASSWORD = os.getenv("QUALITY_MATRIX_ADMIN_PASSWORD", "")
+
+# Microsoft Entra ID single sign-on (OIDC auth-code + PKCE, confidential client, single tenant).
+ENTRA_TENANT_ID = os.getenv("ENTRA_TENANT_ID", "").strip()
+ENTRA_CLIENT_ID = os.getenv("ENTRA_CLIENT_ID", "").strip()
+ENTRA_CLIENT_SECRET = os.getenv("ENTRA_CLIENT_SECRET", "").strip()
+ENTRA_REDIRECT_URI = os.getenv("ENTRA_REDIRECT_URI", "").strip()
+_sso_mode = os.getenv("QUALITY_MATRIX_SSO_ENABLED", "auto").strip().lower() or "auto"
+if _sso_mode not in {"auto", "true", "false"}:
+    logging.getLogger(__name__).warning(
+        "Unknown QUALITY_MATRIX_SSO_ENABLED=%r; using auto.", _sso_mode
+    )
+    _sso_mode = "auto"
+QUALITY_MATRIX_SSO_MODE = _sso_mode
+_sso_configured = all(
+    (ENTRA_TENANT_ID, ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET, ENTRA_REDIRECT_URI)
+)
+SSO_ENABLED = (
+    _sso_configured and QUALITY_MATRIX_SSO_MODE != "false" and AUTH_SECRET_EXPLICIT
+)
+if QUALITY_MATRIX_SSO_MODE == "true" and not SSO_ENABLED:
+    logging.getLogger(__name__).warning(
+        "QUALITY_MATRIX_SSO_ENABLED=true but SSO is disabled: set ENTRA_TENANT_ID, "
+        "ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET, ENTRA_REDIRECT_URI and QUALITY_MATRIX_AUTH_SECRET."
+    )
+elif SSO_ENABLED:
+    from urllib.parse import urlsplit as _urlsplit
+
+    _redirect = _urlsplit(ENTRA_REDIRECT_URI)
+    if _redirect.scheme != "https" and _redirect.hostname not in {"localhost", "127.0.0.1"}:
+        logging.getLogger(__name__).warning(
+            "ENTRA_REDIRECT_URI is not https; Entra ID requires https outside localhost."
+        )
 ALLOWED_ORIGINS = [
     x.strip()
     for x in os.getenv(

@@ -69,6 +69,9 @@ $env:QUALITY_MATRIX_DATA_DIR = "data"
 - Chat requires `NYRA_API_KEY` plus the local `nyra-services` build context; without them the
   chat endpoint is unavailable.
 - Compose reads the root `.env.production`, not the backend one. They are different files.
+- Microsoft SSO is optional and off unless the `ENTRA_*` variables and
+  `QUALITY_MATRIX_AUTH_SECRET` are set in the root `.env.production`; see
+  [SSO_SETUP_FOR_IT.md](SSO_SETUP_FOR_IT.md).
 
 ## 7. References
 

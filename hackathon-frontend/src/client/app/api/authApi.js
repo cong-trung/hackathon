@@ -6,6 +6,10 @@ export const authApi = apiSlice.injectEndpoints({
             query: () => '/auth/me',
             providesTags: ['Auth'],
         }),
+        getSsoConfig: builder.query({
+            query: () => '/auth/sso/config',
+            keepUnusedDataFor: 300,
+        }),
         login: builder.mutation({
             query: (body) => ({ url: '/auth/login', method: 'POST', body }),
             invalidatesTags: ['Auth', 'Users'],
@@ -71,6 +75,7 @@ export const authApi = apiSlice.injectEndpoints({
 
 export const {
     useGetMeQuery,
+    useGetSsoConfigQuery,
     useGuestLoginMutation,
     useLoginMutation,
     useLogoutMutation,

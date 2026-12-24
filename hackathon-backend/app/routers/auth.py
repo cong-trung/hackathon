@@ -8,8 +8,10 @@ import time
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import config
 from app.config import QUALITY_MATRIX_TRUSTED_PROXIES
 from app.auth import (
     ROLE_ADMIN,
@@ -49,6 +51,7 @@ from app.services.change_log import (
     record_changes,
 )
 from app.services.notification_service import notify_account_request
+from app.services import sso
 
 router = APIRouter()
 _LOGIN_WINDOW_SECONDS = 300
@@ -91,6 +94,24 @@ class ChangePasswordRequest(BaseModel):
 
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
+
+
+class SsoParams(BaseModel):
+    """Redirect query parameters Entra appends to the callback URL; everything else is dropped."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    code: str | None = Field(default=None, max_length=4096)
+    state: str | None = Field(default=None, max_length=4096)
+    session_state: str | None = Field(default=None, max_length=4096)
+    error: str | None = Field(default=None, max_length=4096)
+    error_description: str | None = Field(default=None, max_length=4096)
+    client_info: str | None = Field(default=None, max_length=4096)
+
+
+class SsoCallbackRequest(BaseModel):
+    flow_token: str = Field(max_length=8192)
+    params: SsoParams
 
 
 def _client_ip(request: Request) -> str:
@@ -216,7 +237,9 @@ def login(payload: LoginRequest, request: Request):
     with locked_files(USER_FILE):
         rows = _read_csv(USER_FILE, USER_HEADERS)
     row = _find_user(rows, username)
-    if not row:
+    if not row or not row.get("password_hash", ""):
+        # Unknown user, or a Microsoft-only/guest account with no local password: burn the same
+        # scrypt time so the response does not reveal which case it was.
         candidate = hashlib.scrypt(
             payload.password.encode("utf-8"),
             salt=_DUMMY_SALT,
@@ -281,6 +304,42 @@ def change_password(
         )
     record_audit(username, "POST", "/auth/change-password", 200)
     return {"ok": True}
+
+
+@router.get("/auth/sso/config")
+def sso_config():
+    return {"enabled": bool(config.SSO_ENABLED)}
+
+
+@router.get("/auth/sso/start")
+def sso_start(next: str = Query(default="/", max_length=2048)):
+    if not config.SSO_ENABLED:
+        raise HTTPException(status_code=404, detail={"code": "sso_disabled"})
+    try:
+        return sso.start(next)
+    except sso.SsoError as exc:
+        raise HTTPException(status_code=400, detail={"code": exc.code})
+
+
+@router.post("/auth/sso/callback")
+def sso_callback(payload: SsoCallbackRequest, background_tasks: BackgroundTasks):
+    if not config.SSO_ENABLED:
+        raise HTTPException(status_code=404, detail={"code": "sso_disabled"})
+    try:
+        result = sso.complete(payload.flow_token, payload.params.model_dump(exclude_none=True))
+    except sso.SsoError as exc:
+        status_code = 403 if exc.code.startswith("account_") or exc.code == "sso_request_created" else 400
+        if exc.notify:
+            # Alert admins about the new pending account once the response is sent.
+            background_tasks.add_task(notify_account_request, **exc.notify)
+            return JSONResponse(
+                status_code=status_code,
+                content={"detail": {"code": exc.code}},
+                background=background_tasks,
+            )
+        raise HTTPException(status_code=status_code, detail={"code": exc.code})
+    record_audit(result["user"]["username"], "POST", "/auth/sso/callback", 200)
+    return result
 
 
 @router.post("/auth/guest")

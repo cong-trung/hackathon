@@ -7,7 +7,12 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { z } from 'zod';
 
 import { apiSlice } from '@/app/api/apiSlice';
-import { useGuestLoginMutation, useLoginMutation, useRequestAccountMutation } from '@/app/api/authApi';
+import {
+    useGetSsoConfigQuery,
+    useGuestLoginMutation,
+    useLoginMutation,
+    useRequestAccountMutation,
+} from '@/app/api/authApi';
 import { routesConfig } from '@/routes/constants';
 import {
     Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
@@ -15,6 +20,55 @@ import {
 import { Input } from '@/shared/components/ui/input';
 import { authErrorMessage, useAuth } from '@/shared/hooks/useAuth';
 import AuthSnowfall from '../components/AuthSnowfall';
+import MicrosoftSsoButton from '../components/MicrosoftSsoButton';
+
+const SSO_NOTICES = {
+    sso_request_created: {
+        tone: 'info',
+        message: 'Your access request was sent with your Microsoft account. An admin must approve it before you can sign in.',
+    },
+    account_pending: {
+        tone: 'error',
+        message: 'Your account is waiting for admin approval.',
+    },
+    account_disabled: {
+        tone: 'error',
+        message: 'Your account is disabled or was rejected. Contact an admin.',
+    },
+    sso_ambiguous_email: {
+        tone: 'error',
+        message: 'Your Microsoft email matches more than one account. Contact an admin.',
+    },
+    sso_state_invalid: {
+        tone: 'error',
+        message: 'The sign-in session expired. Please try again.',
+    },
+    sso_disabled: {
+        tone: 'error',
+        message: 'Microsoft sign-in is not enabled on this server.',
+    },
+    sso_failed: {
+        tone: 'error',
+        message: 'Microsoft sign-in failed. Please try again or use your username and password.',
+    },
+};
+
+function getSsoNotice(code) {
+    return SSO_NOTICES[code] || SSO_NOTICES.sso_failed;
+}
+
+function getSafeNext(value) {
+    if (
+        typeof value === 'string' &&
+        value.startsWith('/') &&
+        !value.startsWith('//') &&
+        !value.includes('\\') &&
+        !/[\r\n]/.test(value)
+    ) {
+        return value;
+    }
+    return null;
+}
 
 const loginSchema = z.object({
     username: z.string().trim().toLowerCase().min(3).max(32).regex(/^[a-z0-9._-]+$/),
@@ -74,16 +128,38 @@ function AuthField({ form, name, label, placeholder, autoComplete, icon: Icon, t
 export default function LoginPage() {
     const { pathname } = useLocation();
     const isSignUp = pathname === routesConfig.request_account;
-    const [params] = useSearchParams();
+    const [params, setSearchParams] = useSearchParams();
     const next = params.get('next');
+    const safeNext = getSafeNext(next);
     const query = next !== null ? `?next=${encodeURIComponent(next)}` : '';
-    const destination = next?.startsWith('/') && !next.startsWith('//') && !next.includes('\\') &&
-        !/[\r\n]/.test(next) ? next : routesConfig.homepage;
+    const destination = safeNext || routesConfig.homepage;
+    const hasSsoError = params.has('sso_error');
+    const ssoErrorCode = params.get('sso_error');
     const { isAuthenticated, isLoading } = useAuth();
+    const { data: ssoConfig } = useGetSsoConfigQuery(undefined, {
+        skip: isAuthenticated,
+    });
+    const ssoEnabled = Boolean(ssoConfig?.enabled);
     const [login, { isLoading: loggingIn }] = useLoginMutation();
     const [guestLogin, { isLoading: guestLoggingIn }] = useGuestLoginMutation();
     const [requestAccount, { isLoading: requesting }] = useRequestAccountMutation();
     const [loginError, setLoginError] = useState('');
+    const [ssoNotice, setSsoNotice] = useState(() => (
+        hasSsoError ? getSsoNotice(ssoErrorCode) : null
+    ));
+    const [handledSsoSearch, setHandledSsoSearch] = useState(() => (
+        hasSsoError ? params.toString() : null
+    ));
+    if (hasSsoError) {
+        const currentSearch = params.toString();
+        if (currentSearch !== handledSsoSearch) {
+            setHandledSsoSearch(currentSearch);
+            setSsoNotice(getSsoNotice(ssoErrorCode));
+        }
+    } else if (handledSsoSearch !== null) {
+        setHandledSsoSearch(null);
+    }
+    const [ssoRedirecting, setSsoRedirecting] = useState(false);
     const [requestError, setRequestError] = useState('');
     const [complete, setComplete] = useState(false);
     const loginFirstRef = useRef(null);
@@ -102,6 +178,21 @@ export default function LoginPage() {
     });
 
     useEffect(() => {
+        if (!hasSsoError) return;
+        const nextParams = new URLSearchParams(params);
+        nextParams.delete('sso_error');
+        setSearchParams(nextParams, { replace: true });
+    }, [hasSsoError, params, setSearchParams]);
+
+    useEffect(() => {
+        function handlePageShow(event) {
+            if (event.persisted) setSsoRedirecting(false);
+        }
+        window.addEventListener('pageshow', handlePageShow);
+        return () => window.removeEventListener('pageshow', handlePageShow);
+    }, []);
+
+    useEffect(() => {
         if (previousPath.current !== pathname && !isLoading && !isAuthenticated) {
             (isSignUp ? (complete ? successRef : requestFirstRef) : loginFirstRef).current?.focus();
         }
@@ -116,8 +207,19 @@ export default function LoginPage() {
         navigate(`${signUp ? routesConfig.request_account : routesConfig.login}${query}`, { replace: true });
     }
 
+    function onMicrosoftSignIn() {
+        setLoginError('');
+        setSsoNotice(null);
+        setSsoRedirecting(true);
+        const startUrl = safeNext
+            ? `/api/auth/sso/start?next=${encodeURIComponent(safeNext)}`
+            : '/api/auth/sso/start';
+        window.location.assign(startUrl);
+    }
+
     async function onLogin(values) {
         setLoginError('');
+        setSsoNotice(null);
         try {
             await login(values).unwrap();
             dispatch(apiSlice.util.resetApiState());
@@ -129,6 +231,7 @@ export default function LoginPage() {
 
     async function onGuest() {
         setLoginError('');
+        setSsoNotice(null);
         try {
             await guestLogin().unwrap();
             dispatch(apiSlice.util.resetApiState());
@@ -157,6 +260,8 @@ export default function LoginPage() {
         return <main className="auth-page flex min-h-dvh items-center justify-center text-[#c4c3ca]" role="status">Checking session...</main>;
     }
     if (isAuthenticated) return <Navigate to={destination} replace />;
+
+    const compactLogin = ssoEnabled || Boolean(ssoNotice);
 
     return (
         <main className="auth-page relative flex min-h-dvh flex-col items-center justify-center overflow-x-hidden px-4 py-6 text-[#c4c3ca]">
@@ -193,23 +298,41 @@ export default function LoginPage() {
                         <section
                             aria-hidden={isSignUp}
                             inert={isSignUp ? '' : undefined}
-                            className="auth-face auth-planks"
+                            className="auth-face auth-face--front auth-planks"
                         >
-                            <div className="auth-scroll absolute inset-0 flex flex-col overflow-y-auto px-6 py-6 sm:px-9">
-                                <h2 className="mb-6 text-center text-[1.625rem] font-semibold text-[#f4f3f5]">Log In</h2>
+                            <div className={`flex flex-1 flex-col justify-center px-6 sm:px-9 ${compactLogin ? 'py-4' : 'py-6'}`}>
+                                <h2 className={`${compactLogin ? 'mb-3.5' : 'mb-6'} text-center text-[1.625rem] font-semibold text-[#f4f3f5]`}>Log In</h2>
+                                {ssoNotice && (
+                                    <p
+                                        role={ssoNotice.tone === 'info' ? 'status' : 'alert'}
+                                        className={
+                                            ssoNotice.tone === 'info'
+                                                ? 'mb-3 rounded border border-[#ffeba7]/35 bg-[#1f2029]/90 px-3 py-2 text-[0.8125rem] leading-[1.15rem] text-[#ffeba7]'
+                                                : 'mb-3 rounded border border-[#ffb4ad]/35 bg-[#1f2029]/90 px-3 py-2 text-[0.8125rem] leading-[1.15rem] text-[#ffb4ad]'
+                                        }
+                                    >
+                                        {ssoNotice.message}
+                                    </p>
+                                )}
+                                {ssoEnabled && (
+                                    <MicrosoftSsoButton
+                                        redirecting={ssoRedirecting}
+                                        onClick={onMicrosoftSignIn}
+                                    />
+                                )}
                                 <Form {...loginForm}>
                                     <form onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-2.5" noValidate>
                                         <AuthField form={loginForm} name="username" label="Username" placeholder="Your username" autoComplete="username" icon={UserRound} inputRef={loginFirstRef} />
                                         <AuthField form={loginForm} name="password" label="Password" placeholder="Your password" type="password" autoComplete="current-password" icon={LockKeyhole} />
                                         {loginError && <p role="alert" className="text-sm text-[#ffb4ad]">{loginError}</p>}
-                                        <div className="flex justify-center pt-3">
+                                        <div className={`flex justify-center ${compactLogin ? 'pt-1.5' : 'pt-3'}`}>
                                             <button type="submit" disabled={loggingIn} className={actionClassName}>
                                                 {loggingIn ? 'Submitting...' : 'Submit'}
                                             </button>
                                         </div>
                                     </form>
                                 </Form>
-                                <div className="mt-7 flex flex-col items-center gap-3 text-center">
+                                <div className={`${compactLogin ? 'mt-4 gap-2' : 'mt-7 gap-3'} flex flex-col items-center text-center`}>
                                     <button type="button" disabled={guestLoggingIn} onClick={onGuest} className={linkButtonClassName}>
                                         {guestLoggingIn ? 'Entering...' : 'Continue as Guest (view only)'}
                                     </button>

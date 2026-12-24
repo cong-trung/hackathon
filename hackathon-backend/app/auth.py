@@ -28,7 +28,7 @@ USER_FILE = DATA_DIR / "Auth" / "Users.csv"
 AUDIT_FILE = DATA_DIR / "Auth" / "AuditLog.csv"
 USER_HEADERS = [
     "username", "display_name", "email", "password_hash", "role", "status",
-    "created_at", "decided_by", "decided_at",
+    "created_at", "decided_by", "decided_at", "entra_oid",
 ]
 AUDIT_HEADERS = ["timestamp", "username", "method", "path", "status_code"]
 TOKEN_SECRET = QUALITY_MATRIX_AUTH_SECRET.encode("utf-8")
@@ -94,7 +94,11 @@ def normalize_role(value: object) -> str:
 
 
 def public_user(row: dict[str, str]) -> dict[str, str]:
-    user = {key: row.get(key, "") for key in USER_HEADERS if key != "password_hash"}
+    user = {
+        key: row.get(key, "")
+        for key in USER_HEADERS
+        if key not in {"password_hash", "entra_oid"}
+    }
     user["role"] = normalize_role(row.get("role"))
     return user
 

@@ -12,6 +12,9 @@ import {
     logout,
     rejectUser,
     requestAccount,
+    ssoCallback,
+    ssoConfig,
+    ssoStart,
 } from '../../services/authService.js';
 
 const router = express.Router();
@@ -33,6 +36,9 @@ router.post('/auth/logout', logout);
 router.post('/auth/request-account', requestAccount);
 router.post('/auth/change-password', changePassword);
 router.get('/auth/me', getMe);
+router.get('/auth/sso/config', ssoConfig);
+router.get('/auth/sso/start', ssoStart);
+router.get('/auth/sso/callback', ssoCallback);
 router.get('/auth/users/meta', getUsersMeta);
 router.get('/auth/users', getUsers);
 router.post('/auth/users/:username/approve', approveUser);

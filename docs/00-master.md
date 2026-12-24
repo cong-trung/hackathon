@@ -70,7 +70,7 @@ Screenshots are in `screenshots/` and referenced from the tab files.
 | Actionable Items / View 2 | 18 -> 08 -> 09 | `ActionableItemsPage.jsx`, `pypcsActionItemsApi.js`, `View2/PYPCS_ActionItems.csv` |
 | Quality Product Matrix / View 3 | 19 -> 09 -> 03 | `QualityProductMatrixPage.jsx`, `productActionMatrixApi.js`, `routers/product_action_matrix.py`, `services/product_action_matrix_service.py` |
 | Chat / SOPMOD | 20 -> 01 -> 03 | `ChatBotPage.jsx`, `chatApi.js`, `routes/api/chat.js`, `routers/chat.py`, `services/chat_*.py` |
-| Auth, roles, Users tab | 08 -> 16 or 15 | `UsersPage.jsx`, `WatchesTab.jsx`, `EntityHistorySheet.jsx`, `adminApi.js`, `authApi.js`, `routers/admin.py`, `routers/auth.py`, `auth.py`, `services/change_watch.py` |
+| Auth, roles, Users tab, SSO | 08 -> 16 or 15 -> SSO_SETUP_FOR_IT.md (SSO) | `UsersPage.jsx`, `WatchesTab.jsx`, `EntityHistorySheet.jsx`, `adminApi.js`, `authApi.js`, `LoginPage.jsx`, `MicrosoftSsoButton.jsx`, `authService.js`, `routers/admin.py`, `routers/auth.py`, `auth.py`, `services/sso.py`, `services/change_watch.py` |
 | Mail, notifications, history | 12 -> MAIL_SETUP_FOR_IT.md | `services/notification_service.py`, `change_log.py`, `submission_history.py`, `due_reminder_service.py` |
 | TI / PdO / GL-MQR APIs | 21 -> 13 | `routes/api/{ti,pdo,glMqr}.js`, `routers/{product_basis,solutions,pdsolutions}.py` |
 
@@ -103,6 +103,7 @@ the template headings.
 ## 7. Other Files
 
 - [MAIL_SETUP_FOR_IT.md](MAIL_SETUP_FOR_IT.md): SMTP relay configuration for IT/ops.
+- [SSO_SETUP_FOR_IT.md](SSO_SETUP_FOR_IT.md): Microsoft Entra ID app registration request and deployment steps for IT/ops.
 - [TEMPLATE.md](TEMPLATE.md): the paper template for new numbered files.
 - [../share/README.md](../share/README.md): shareable onboarding deck package ("How to Use the New System": 20-slide pptx from the Intel dark template, PDF, build script, zip).
 - `screenshots/`: UI captures 01-30 referenced by tab files.
