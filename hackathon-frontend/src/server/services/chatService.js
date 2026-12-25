@@ -1,6 +1,17 @@
 import { forwardRequest } from '../utils/forwardRequest.js';
 import { parseError } from '../utils/parseError.js';
 
+export const getChatHealth = async (req, res) => {
+    try {
+        const result = await forwardRequest('/chat/health', req);
+        res.json(result);
+    } catch (error) {
+        console.error('Error checking chat health:', error);
+        const parsedError = parseError(error);
+        res.status(parsedError.status).json(parsedError.body);
+    }
+};
+
 export const sendChatMessage = async (req, res) => {
     try {
         const result = await forwardRequest('/chat', req);

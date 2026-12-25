@@ -924,7 +924,8 @@ def build_presentation(
         subtitle="Practical workflows for TI, ME, Quality Rep, Admin, and Viewers",
         note=(
             "Introduce Quality Matrix as the single web workspace replacing scattered "
-            "spreadsheets for product quality tracking."
+            "spreadsheets. This refreshed guide covers 2026 workflows: TI/Admin final "
+            "revisions, QS timeline due reminders, and SOPMOD Phase 3."
         ),
     )
 
@@ -934,16 +935,17 @@ def build_presentation(
         title="One Workspace for Product Quality",
         subtitle="Four connected workspaces plus admin governance",
         bullets=[
-            "**Product Info:** capture product metadata and module answers once.",
-            "**Actionable Items:** maintain the check catalogue and applicability rules.",
-            "**Quality Product Matrix:** record product-by-action decisions and evidence.",
-            "**Chat (SOPMOD):** ask grounded questions across project data and XRB cases.",
-            "**Users (Admin):** approve accounts, assign roles, audit changes, and watch updates.",
+            "**Product Info:** capture metadata, timeline, and module answers once.",
+            "**Actionable Items:** maintain quality checks and product applicability rules.",
+            "**Quality Product Matrix:** record product-by-action decisions and No Go evidence.",
+            "**Chat (SOPMOD):** read-only Q&A with citations across live data and XRB.",
+            "**Users (Admin):** approve accounts, assign roles, audit history, and manage watches.",
         ],
         screenshot=ss["03-home-overview.png"],
         note=(
             "Walk through how data flows from Product Info and Actionable Items into "
-            "Quality Product Matrix decisions and SOPMOD search."
+            "Quality Product Matrix decisions and SOPMOD retrieval. Non-admins see "
+            "\"4 workspaces ready\" on Home; Admins also see the Users workspace."
         ),
     )
 
@@ -980,7 +982,7 @@ def build_presentation(
             [
                 "Product Info: Field options / Revise Final",
                 "Yes / Yes",
-                "Yes / No",
+                "Yes / Yes",
                 "No / No",
                 "No / No",
                 "No / No",
@@ -1024,7 +1026,7 @@ def build_presentation(
         bullets=[
             "ME and Quality Rep edit only where email matches `PdO owner (email)`.",
             "Every mutation requires an active, admin-approved account; pending accounts cannot edit.",
-            "Final tickets are locked; only Admins edit finals, creating a revision.",
+            "Finals are immutable: TI and Admin revise (`Rev of <id>`); Admin only deletes.",
             "Missing edit buttons mean your current role or email lacks scope.",
         ],
         top_in=5.32,
@@ -1036,23 +1038,23 @@ def build_presentation(
     build_two_column_slide(
         prs,
         title="Getting Started: Sign In, Sign Up, or Browse as Guest",
-        col_a_header="Sign In or Guest",
+        col_a_header="Sign In, SSO, or Guest",
         col_a_bullets=[
-            "Sign in with username and password at desktop resolution (`≥ 1280×720`).",
-            "Click **Continue as Guest (view only)** for read-only browsing without login.",
-            "Guests see **Log in to edit** wherever mutations are supported.",
+            "Sign in with credentials, or **Microsoft SSO** when enabled by IT.",
+            "Use **Continue as Guest (view only)** for read-only browsing.",
+            "Desktop `≥ 1280×720` recommended; guests see **Log in to edit**.",
         ],
         col_a_screenshot=ss["01-login-page.png"],
         col_b_header="Request an Account",
         col_b_bullets=[
             "Click **Need access? Request an account** (scroll inside card if needed).",
-            "Enter work email if requesting **ME** or **Quality Rep** access.",
-            "Wait for Admin approval before editing; pending accounts stay read-only.",
+            "**Work email is required** for all requests (links `PdO owner` for ME/QRep).",
+            "Pending accounts sign in read-only until Admin approves a role.",
         ],
         col_b_screenshot=ss["02-request-account-form.png"],
         note=(
-            "Remind prospective MEs and Quality Reps to enter their exact work email "
-            "during Sign Up so module ownership links work."
+            "The Microsoft SSO button appears only when Entra ID is enabled; first-time "
+            "SSO creates a pending request. Auth pages keep the dark space/wood theme."
         ),
     )
 
@@ -1069,14 +1071,14 @@ def build_presentation(
         col_a_screenshot=ss["04-navigation-sidebar.png"],
         col_b_header="Appearance & Password",
         col_b_bullets=[
-            "User menu (bottom-left) opens **Appearance**, **Change password**, and **Log out**.",
-            "Choose theme (**Midnight**, **Intel Light**, **Intel Dark**), **Text size**, and **Table rows**.",
-            "**Change password** updates credentials immediately after confirming your current password.",
+            "Bottom-left user menu opens **Appearance**, **Change password**, **Log out**.",
+            "Pick **Midnight**, **Intel Light**, **Intel Dark**, **Text size**, **Table rows**.",
+            "Preferences persist per browser; password updates apply immediately.",
         ],
         col_b_screenshot=ss["27-appearance-settings.png"],
         note=(
-            "Point out / quick-launch on Home and browser-saved Appearance preferences "
-            "in the bottom-left user menu."
+            "Point out `/` quick-launch on Home. Guide screenshots use Intel Light "
+            "(`qm:theme = intel-light`); preferences are saved in browser storage."
         ),
     )
 
@@ -1087,16 +1089,16 @@ def build_presentation(
         subtitle="Tabs: Matrix Submission, Review Submissions, and Field options (TI/Admin)",
         bullets=[
             "Click **Select applicable modules** first to unlock fields and matrix columns.",
-            "Fill required `*` product metadata, starting with **Product Name**.",
+            "Fill required `*` metadata: **Product Name**, **Implementation stage** (`ES|QS|PRQ|HVM`).",
+            "Set **Expected completion date** (`mm/dd/yyyy`) for 7-day due reminders.",
             "**Product group email** is required for **Final submit** (optional for drafts).",
             "Toolbar provides **Role**, **Show columns**, **Next missing**, and **Duplicate ticket**.",
             "Click **Save draft** anytime; Product Info never autosaves unsaved edits.",
-            "**Duplicate ticket** copies any saved draft into a new editable draft.",
         ],
         screenshot=ss["08-product-info-new-ticket.png"],
         note=(
-            "Highlight module selection first—until modules are picked, the form stays "
-            "locked and required counts read zero."
+            "Highlight module selection first. Implementation stage and Expected completion "
+            "date are general info shared across selected modules; TP name rules are on the next slide."
         ),
     )
 
@@ -1104,19 +1106,19 @@ def build_presentation(
     build_content_photo_slide(
         prs,
         title="Product Info: Matrix Grid & Ticket Lifecycle",
-        subtitle="Draft → Submit TI part → Waiting for ME → Final submit → Final",
+        subtitle="Draft → Waiting for ME → Final; revisions create `Rev of <id>`",
         bullets=[
-            "Matrix rows split between **TI** owners and **ME** module owners.",
-            "Use **Apply to all** to copy shared answers across selected modules.",
+            "Matrix rows split between **TI** and **ME**; **Apply to all** copies shared answers.",
+            "**TP name**: letters, digits, `%` only; 7-char min on `HDMx_Class` only.",
             "Pick **Other (specify value)** → **Add** when a standard option is missing.",
-            "**Submit TI part** moves ticket to **Waiting for ME** and emails owners.",
-            "**Final submit** locks the ticket once every required cell is complete.",
-            "Admin edits on finals create `Rev of <id>` and mark original `Superseded`.",
+            "**Submit TI part** sets **Waiting for ME** and emails each `PdO owner`.",
+            "**Final submit** records **Final** once required cells and group email pass.",
+            "**TI & Admin** revise finals (`Edit (revise)` → `Rev of <id>`, old `Superseded`).",
         ],
         screenshot=ss["13-product-info-matrix-grid.png"],
         note=(
-            "Trace the lifecycle from TI draft to ME handoff to immutable Final, noting "
-            "that Final submit warns but is not blocked by pending ME marks."
+            "Final submit warns but does not hard-block on pending ME marks. Final delete "
+            "stays Admin-only, and resaving a Final sends no workflow mail."
         ),
     )
 
@@ -1126,9 +1128,9 @@ def build_presentation(
         title="Product Info: ME Module Review vs. Read-Only View",
         col_a_header="Owned Module (Editable ME)",
         col_a_bullets=[
-            "Notification email link opens the ticket focused on your owned module.",
-            "Toolbar shows **Save**, **Next missing**, and **Mark my review done**.",
+            "Notification link opens the ticket focused on your owned module.",
             "Fill required ME cells, click **Save**, then **Mark my review done**.",
+            "Reviewed modules show **Reopen my review** if follow-up edits are needed.",
         ],
         col_a_screenshot=ss["10-product-info-ticket-me-view.png"],
         col_b_header="Non-Owner ME & Progress",
@@ -1139,8 +1141,8 @@ def build_presentation(
         ],
         col_b_screenshot=ss["11-product-info-readonly-me.png"],
         note=(
-            "Contrast the two screenshots so MEs immediately recognize expected "
-            "read-only behavior when they do not own a module on a ticket."
+            "Contrast the two screenshots so MEs recognize expected read-only behavior. "
+            "Owner-scoped saves validate only owned modules; legacy values never block an ME."
         ),
     )
 
@@ -1150,9 +1152,9 @@ def build_presentation(
         title="Product Info: Review Submissions & Field Options",
         col_a_header="Review Submissions",
         col_a_bullets=[
-            "Filter tickets by **All**, **Draft**, **Waiting for ME**, or **Final**.",
-            "**View** opens side-by-side module answers, PdO owners, and **Edit history**.",
-            "Resume via **Continue Editing**, or **Delete** drafts/waiting tickets if permitted.",
+            "Filter **All**, **Draft**, **Waiting for ME**, **Final**; view `Rev of` & `Superseded`.",
+            "**View** opens full-width detail (`?detail=<id>`): **General info**, matrix, **Edit history**.",
+            "Use **Continue Editing** or **Edit (revise)** (TI/Admin); Final delete is Admin-only.",
         ],
         col_a_screenshot=ss["06-product-info-review-submissions.png"],
         col_b_header="Field Options — TI & Admin",
@@ -1163,8 +1165,8 @@ def build_presentation(
         ],
         col_b_screenshot=ss["12-product-info-field-options.png"],
         note=(
-            "Show where teams track open submissions, audit revision badges, and govern "
-            "user-submitted dropdown options."
+            "The detail view has a sticky header, frozen Question column, and Back/Esc "
+            "navigation. Field options queue counts vary with data (65 pending in this sample)."
         ),
     )
 
@@ -1174,7 +1176,7 @@ def build_presentation(
         title="Actionable Items: Browse, Search, and Filter",
         subtitle="Catalogue of quality checks and product applicability rules",
         bullets=[
-            "Switch module tabs with live item counts (for example, `HDMx (57)`).",
+            "Switch 7 module tabs with live counts (for example, `HDMx (57)`).",
             "Search globally or open column header menus for multi-select and text filters.",
             "Active filters appear as removable chips above the table with **Clear all**.",
             "**Applicability** columns mirror Product Info fields (`Package`, `Foveros`, `Segment`, etc.).",
@@ -1219,14 +1221,15 @@ def build_presentation(
         bullets=[
             "Statuses: **Yes**, **Pending (CP)**, **No Go with approval**, **NA**, plus **Draft**.",
             "`Completion = (Yes + No Go) / (applicable actions - NA)`.",
+            "`Proliferation = Yes / (applicable actions - NA)`.",
             "**NA auto** marks actions excluded automatically from Product Info answers.",
             "Tick **Needs review only** and sort `% Done` ascending to prioritize work.",
             "Click **Export CSV** (download icon) to export filtered rows and statuses.",
         ],
         screenshot=ss["20-quality-matrix-overview.png"],
         note=(
-            "Explain the completion formula and how Needs review only plus % Done "
-            "sorting surfaces incomplete products fastest."
+            "Explain completion and proliferation, the overall banner KPIs (products, actions, "
+            "applicable cells), and how Needs review only plus % Done surfaces incomplete products."
         ),
     )
 
@@ -1236,7 +1239,7 @@ def build_presentation(
         title="Quality Product Matrix: Recording Decisions & Evidence",
         subtitle="Draft vs. Final rules in the product decision editor",
         bullets=[
-            "Click a row pencil or decision cell to open the product editor.",
+            "Click a row pencil or decision cell to open per-action cards.",
             "**Save draft** keeps work in progress (`Draft` badge; comment optional).",
             "Final **Save** requires a **Comment when reviewed** on every decided action.",
             "Final **No Go with approval** requires a comment **and** attached evidence file.",
@@ -1254,18 +1257,20 @@ def build_presentation(
     build_content_photo_slide(
         prs,
         title="Chat Assistant (SOPMOD)",
-        subtitle="Natural-language Q&A grounded in current project data",
+        subtitle="Read-only AI Q&A grounded in live CSV data (XRB refreshes hourly)",
         bullets=[
-            "Ask about modules, solutions, action items, submissions, and XRB cases.",
-            "Start from suggested prompts or type a specific module or product name.",
-            "Press `Enter` to send, `Shift + Enter` for newline, **Stop loading** to cancel.",
-            "Answers use a cached project snapshot and may lag edits by minutes.",
-            "SOPMOD is read-only; verify urgent real-time counts on the source tab.",
+            "Start from role-based quick prompts or ask about products, modules, and XRB.",
+            "Follow-ups inherit product/module across last 3 turns; explicit pivots reset.",
+            "Click **citation pills** to deep-link records, or tap **follow-up chips**.",
+            "**Owner handoff cards** link straight to the right tab and `PdO owner`.",
+            "Thread persists per user in browser; click **Clear chat** to reset.",
+            "Read-only (~3s typical reply); edit requests redirect without calling NYRA.",
         ],
         screenshot=ss["24-chat-overview.png"],
         note=(
-            "Show how naming a specific module or product sharpens SOPMOD retrieval, "
-            "and note the 10–15s response time and cache lag."
+            "Phase 3 runs deepseek-v4.1-flash with a deterministic router, exact analytics, "
+            "BM25F retrieval, sticky entities, and merged citations (p50 ~3s). Boundary "
+            "replies are instant; a banner appears if NYRA is not configured."
         ),
     )
 
@@ -1283,8 +1288,8 @@ def build_presentation(
         ],
         screenshot=ss["26-admin-users-active.png"],
         note=(
-            "Highlight self-lockout protection and verify that ME/Quality Rep emails "
-            "match PdO owner (email) before approving."
+            "Highlight self-lockout protection and the Active (7) sample. Verify ME/Quality Rep "
+            "work emails match PdO owner (email) before approving."
         ),
     )
 
@@ -1321,43 +1326,48 @@ def build_presentation(
     )
     build_themed_table(
         s17,
-        headers=["Workflow Trigger", "Recipient"],
+        headers=["Workflow Trigger", "To / Cc / Bcc Recipients"],
         rows=[
             [
-                "TI clicks **Submit TI part** (status → `Waiting for ME`)",
-                "Each module's `PdO owner (email)`, once (deep link to ticket + module)",
+                "TI clicks **Submit TI part** (`Waiting for ME`)",
+                "**To:** each `PdO owner` (deep link) · **Cc:** TI submitter · **Bcc:** admins",
             ],
             [
                 "All owned modules marked reviewed",
-                'Submitting TI once ("ready for final submit"); Admins if TI has no email',
+                '**To:** submitting TI once ("ready for final submit"); admins if TI has no email',
             ],
             [
                 "Draft saved as **Final**",
-                "Product group email + PdO owners once (single group email)",
+                "**To:** product group + PdO owners (1 email) · **Cc:** ICMPCS WG · **Bcc:** admins",
             ],
             [
-                "Final ticket resaved as revision (Admin)",
-                "Nobody (revisions suppress workflow mail)",
+                "**Expected completion date** `≤ 7 days`",
+                "**To:** PdO owners + product group + TI · **Bcc:** admins (once/UTC day)",
+            ],
+            [
+                "Final ticket resaved as revision (TI/Admin)",
+                "**Nobody** — revisions suppress workflow mail",
             ],
         ],
-        col_widths_in=[4.75, 7.18],
+        col_widths_in=[4.55, 7.38],
         left_in=0.70,
-        top_in=1.35,
-        header_height_in=0.52,
-        row_height_in=0.82,
-        header_font_pt=12.0,
-        body_font_pt=11.5,
+        top_in=1.24,
+        header_height_in=0.46,
+        row_height_in=0.66,
+        header_font_pt=11.5,
+        body_font_pt=10.5,
         cell_bold_cols=(0,),
     )
     add_footer_rules_card(
         s17,
         bullets=[
-            "Leaving **Waiting for ME** or creating a revision resets module review marks.",
+            "Fixed ICMPCS Cc (`vnat.ted.icm.pcs.wg@intel.com`) and admin Bcc pair apply server-side.",
+            "Leaving **Waiting for ME** or revising resets module review marks.",
             "Admin **Watches** rules send separate `change_watch` alerts on matching edits.",
         ],
-        top_in=5.40,
-        height_in=1.18,
-        font_pt=12.0,
+        top_in=5.18,
+        height_in=1.54,
+        font_pt=11.0,
     )
 
     # Slide 18 — Troubleshooting Quick Reference
@@ -1390,7 +1400,11 @@ def build_presentation(
                 "Click **Select applicable modules** first so required cells populate.",
             ],
             [
-            "**Save** / **Save draft** greyed out (Quality Product Matrix)",
+                "Invalid **TP name** or date error",
+                "TP name: letters/digits/`%` (`≥7` on `HDMx_Class`); date must be `mm/dd/yyyy`.",
+            ],
+            [
+                "**Save** / **Save draft** greyed out (Quality Product Matrix)",
                 "Change a status, comment, or attachment first to enable saving.",
             ],
             [
@@ -1398,16 +1412,12 @@ def build_presentation(
                 "Add a final comment **and** attach at least one evidence file.",
             ],
             [
-                "Conflict: **Reload latest**",
-                "Another user saved concurrently; click **Reload latest** and reapply edits.",
+                "Conflict: **Reload latest** / Can't revise Final",
+                "Click **Reload latest** on conflicts; Finals need **TI/Admin** `Edit (revise)`.",
             ],
             [
-                '"Only admins can edit finals"',
-                "Finals are immutable; ask an Admin to create `Rev of <id>`.",
-            ],
-            [
-                "Sign Up button hidden",
-                "Scroll inside the **Sign Up** card to reach **Request account**.",
+                "Sign Up rejected or SSO says pending",
+                "Work email is required; scroll card to submit and await Admin approval.",
             ],
         ],
         col_widths_in=[4.35, 7.58],
@@ -1449,7 +1459,7 @@ def build_presentation(
                 "Module",
                 "Product area (`STHI`, `LCBI`, `HDMx`; `HDMx_*` groups together).",
                 "SOPMOD",
-                "AI chat assistant grounded in project data files.",
+                "Read-only AI chat grounded in live CSV data & XRB.",
             ],
             [
                 "Ticket",
@@ -1459,7 +1469,7 @@ def build_presentation(
             ],
             [
                 "Revision",
-                "Admin edit of Final (`Rev of <id>`; old `Superseded`).",
+                "TI/Admin edit of Final (`Rev of <id>`; old `Superseded`).",
                 "MCP",
                 "Multi-chip package (`Y/N`) flag in Product Info.",
             ],
@@ -1473,7 +1483,7 @@ def build_presentation(
                 "Event ID",
                 "Optional action identifier (`≤ 50` chars, no `|`).",
                 "XRB",
-                "Case records searchable and summarizable via SOPMOD Chat.",
+                "Case records; SOPMOD summarizes them from live CSV data.",
             ],
         ],
         col_widths_in=[1.48, 4.485, 1.48, 4.485],
@@ -1491,7 +1501,8 @@ def build_presentation(
         prs,
         note=(
             "Close with your team's live app URL, admin contact for account approvals, "
-            "and location of this deck package."
+            "and location of this deck package. This refreshed guide reflects December 2026 "
+            "workflows; UI captures use Intel Light."
         ),
     )
 

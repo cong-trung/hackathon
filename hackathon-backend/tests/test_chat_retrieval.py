@@ -7,10 +7,9 @@ import app.services.chat_retrieval as retrieval
 
 @pytest.fixture(autouse=True)
 def _reset_retrieval_state():
-    retrieval._cache.clear()
-    retrieval._xrb_state.update({"rows": [], "at": 0.0, "building": False})
+    retrieval.clear_cache()
     yield
-    retrieval._cache.clear()
+    retrieval.clear_cache()
 
 
 @pytest.fixture()
@@ -62,7 +61,12 @@ def data_dir(tmp_path, monkeypatch):
         "Multiple,,All,All,Luan,scenario A,2026-10-01T02:05:35Z\n"
         "2,12172696,HDMx,,Optimize Deactuate Work Flow with function check V3 valve.,"
         "DRB 12172696,Deactuate workflow,All,All,All,All,,All,All,"
-        "An,scenario B,2026-10-02T02:05:35Z\n",
+        "An,scenario B,2026-10-02T02:05:35Z\n"
+        "3,11899214,STHI,,Check probe card cleaning for STHI,Ref 3,"
+        "Probe card cleaning description,All,All,All,All,,,All,All,"
+        "Binh,scenario C,2026-10-03T02:05:35Z\n"
+        "4,11899215,LCBI,,Kiểm tra nhiệt độ khuôn,Ref 4,Mô tả,"
+        "All,All,All,All,,,All,All,Chi,scenario D,2026-10-04T02:05:35Z\n",
     )
     write(
         "GL-MQR/Solution.csv",
@@ -157,3 +161,140 @@ def test_xrb_index_build(data_dir):
     assert len(rows) == 1
     assert rows[0]["excursion_id"] == "XRB-1"
     assert "leak" in rows[0]["_search"]
+
+
+def test_tokens_keep_vietnamese_words_and_drop_diacritics():
+    tokens = retrieval._tokens("hành động")
+    assert "hanh" in tokens
+    assert "dong" in tokens
+    assert "nh" not in tokens
+
+
+def test_vietnamese_query_matches_folded_row(data_dir):
+    out = retrieval.get_relevant_data("kiểm tra nhiệt độ khuôn")
+    assert "Kiểm tra nhiệt độ" in out
+
+
+def test_short_id_matches_action_item_nbr(data_dir):
+    out = retrieval.get_relevant_data("Show action item #1")
+    assert "CMMS golden file" in out
+    assert "Check probe card cleaning" not in out
+
+
+def test_module_term_with_content_token_does_not_flood_other_sections(data_dir):
+    out = retrieval.get_relevant_data("Show me the LCBI solutions.")
+    assert "GL-MQR solutions matched" in out
+    assert "submissions matched" not in out
+
+
+def test_module_only_question_returns_module_action_items(data_dir):
+    out = retrieval.get_relevant_data("List STHI action items")
+    assert "Check probe card cleaning" in out
+    assert "CMMS golden file" not in out
+
+
+def test_follow_up_carries_entities_from_history(data_dir):
+    history = [
+        {
+            "role": "user",
+            "content": "What is the status of the submission for product DG2-128?",
+        },
+        {"role": "assistant", "content": "sub-1 is a draft."},
+    ]
+    out = retrieval.get_relevant_data("who owns it?", history=history)
+    assert "DG2-128" in out
+    assert retrieval.get_relevant_data("who owns it?") == ""
+
+
+def test_module_group_matches_child_module_term():
+    assert retrieval._matches_modules("HDMx", ["hdmx_class"])
+    assert retrieval._matches_modules("HDMx_Class", ["hdmx"])
+    assert not retrieval._matches_modules("STHI", ["lcbi"])
+
+
+def test_xrb_hint_words_trigger_retrieval():
+    assert retrieval._wants_xrb("what is the root cause of the latest case")
+    assert not retrieval._wants_xrb("summarize the action items")
+
+
+def test_synonym_expansion_adds_alias_terms():
+    import app.services.chat_bm25 as chat_bm25
+
+    terms = dict(chat_bm25.expand_query(["nogo"], "nogo"))
+    assert terms["nogo"] == 1.0
+    assert abs(terms["n-reviewed"] - 0.55) < 1e-9
+
+
+def test_bm25_synonym_hit_ranks_n_reviewed():
+    import app.services.chat_bm25 as chat_bm25
+    from app.services.chat_bm25 import BM25Index, IndexedDoc
+
+    docs = [
+        IndexedDoc("d1", "s", "f", {}, {"text": "Status N-Reviewed"}, {}),
+        IndexedDoc("d2", "s", "f", {}, {"text": "Status Yes"}, {}),
+    ]
+    index = BM25Index().build(docs, {"text": 1.0})
+    ranked = index.search(chat_bm25.expand_query(["nogo"], "nogo"))
+    assert ranked and ranked[0][1].doc_id == "d1"
+
+
+def test_record_cards_have_source_and_id(data_dir):
+    out = retrieval.get_relevant_data(
+        "What is the status of the submission for product DG2-128?"
+    )
+    assert "[source: QualityMatrix/PYPCS_Submissions.csv | id: sub-1]" in out
+    actions = retrieval.get_relevant_data("List all action items updated by Luan")
+    assert "[source: View2/PYPCS_ActionItems.csv | id: 1]" in actions
+
+
+def test_retrieval_bundle_emits_citations(data_dir):
+    bundle = retrieval.retrieve_relevant_data(
+        "What is the status of the submission for product DG2-128?"
+    )
+    assert bundle.text
+    assert any(
+        item["source"] == "PYPCS_Submissions" and item["route"].endswith("sub-1")
+        for item in bundle.citations
+    )
+
+
+def test_cache_invalidates_when_file_changes(data_dir):
+    first = retrieval.get_relevant_data("status of DG2-128")
+    assert "status=draft" in first
+    path = data_dir / "QualityMatrix" / "PYPCS_Submissions.csv"
+    text = path.read_text(encoding="utf-8").replace(",draft\n", ",final\n")
+    path.write_text(
+        text + "sub-3,d1,d2,tester,TI,STHI,DG2-128,DG128,7460,0,final\n",
+        encoding="utf-8",
+    )
+    second = retrieval.get_relevant_data("status of DG2-128")
+    assert "status=final" in second
+
+
+def test_sticky_entity_injected_into_retrieval(data_dir):
+    from app.services.chat_router import StickyEntities
+
+    sticky = StickyEntities(prodgroup3="DG2-128", source="history")
+    bundle = retrieval.retrieve_relevant_data("what about it", history=None, sticky=sticky)
+    assert "DG2-128" in bundle.text
+
+
+def test_superseded_submission_downranked(tmp_path, monkeypatch):
+    (tmp_path / "QualityMatrix").mkdir(parents=True)
+    (tmp_path / "QualityMatrix" / "PYPCS_Submissions.csv").write_text(
+        "submission_id,created_at,updated_at,submitted_by,role,selected_modules,"
+        "product_name,prodgroup3,operation,answer_count,status,previous_id,"
+        "me_reviewed_modules,me_review_notified_at\n"
+        "sup-1,2026-01-01,2026-01-01,ti,TI,STHI,Super Product,SPROD,6248,1,draft,,,\n"
+        "sup-2,2026-01-02,2026-01-02,ti,TI,STHI,Super Product,SPROD,6248,2,draft,sup-1,,\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(retrieval, "DATA_DIR", tmp_path)
+    retrieval.clear_cache()
+    out = retrieval.get_relevant_data("status of submission for Super Product")
+    assert "sup-2" in out
+    assert "sup-1" not in out
+
+    history_out = retrieval.get_relevant_data("show the revision history for Super Product")
+    assert "sup-1" in history_out
+    assert "SUPERSEDED" in history_out

@@ -59,7 +59,6 @@ not insert an extra `/api`. The `hackathon-frontend/AGENTS.md` sentence claiming
 
 ## 6. Known Limitations & Failure Modes
 
-- `GET /chat/health` exists in FastAPI but has no Express route; the browser cannot reach it.
 - `GET /pypcs/product-action-matrix/row` is proxied, but the backend also exposes the same
   handler at `/rows`; keep client and proxy paths in sync.
 - `DELETE /pypcs/action-items/{nbr}` is admin-only even though the proxy route is open; the

@@ -1,8 +1,9 @@
 import express from 'express';
-import { sendChatMessage } from '../../services/chatService.js';
+import { getChatHealth, sendChatMessage } from '../../services/chatService.js';
 
 const router = express.Router();
 
 router.post('/chat', sendChatMessage);
+router.get('/chat/health', getChatHealth);
 
 export default router;

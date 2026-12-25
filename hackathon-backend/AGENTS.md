@@ -66,11 +66,13 @@ Run from `hackathon-backend` before reporting a change done or committing:
   columns or invalid values return 422; filters apply only with `view=page`.
 - [app/services/chat_service.py](app/services/chat_service.py) — `get_nyra_client()` and the
   `CHAT_SYSTEM_PROMPT` (project context + brevity/grounding rules) for the AI chat endpoints.
-- [app/services/chat_context.py](app/services/chat_context.py) — compact cached data snapshot
-  (modules, solutions, PdO, View 2, submissions, XRB) injected into the chat system prompt;
-  XRB is summarized on a background thread from `<DATA_DIR>/XRB.csv` because the
+- [app/services/chat_router.py](app/services/chat_router.py) — deterministic intent router for chat (no LLM): named intents, `mutation_redirect` / `out_of_scope` boundary replies with zero NYRA calls, 1-round loop breaker; [app/services/chat_analytics.py](app/services/chat_analytics.py) — read-only analytics (Product 360, submissions/action items/solutions/View 3 queries, my ME-review queue) returning exact `COMPUTED RESULTS`, deterministic citations and follow-ups; [app/services/chat_telemetry.py](app/services/chat_telemetry.py) — JSONL per-turn telemetry (OS temp dir by default, `QUALITY_MATRIX_CHAT_TELEMETRY_FILE` overrides) with a `python -m app.services.chat_telemetry` summary.
+- [app/services/chat_context.py](app/services/chat_context.py) — compact data snapshot
+  (modules, solutions, PdO, View 2, submissions with active/superseded counts, View 3 status counts, XRB) injected into the chat system prompt;
+  the light snapshot rebuilds when a tracked CSV's `(mtime_ns, size)` fingerprint changes, and
+  XRB is summarized on a background thread from `<DATA_DIR>/XRB.csv` (1 h TTL, latest 5 by `create_date`) because the
   export is large. Frontend chat UI uses `@ant-design/x`.
-- [app/services/chat_retrieval.py](app/services/chat_retrieval.py) — per-question keyword retrieval over the data files (submissions + cells, View 2 action items, solutions, PdO, Product Basis, module questions, View 3, XRB) cached by file mtime; [app/routers/chat.py](app/routers/chat.py) injects the result as a `RELEVANT DATA` prompt block. Module tokens only boost already-matched rows, never create matches.
+- [app/services/chat_bm25.py](app/services/chat_bm25.py) — BM25F ranking (Lucene non-negative IDF, per-section field weights) and query-time bilingual synonym expansion; [app/services/chat_retrieval.py](app/services/chat_retrieval.py) — BM25 retrieval over submissions + cells, View 2, solutions, PdO, Product Basis, questions, View 3 and XRB, cached by `(mtime_ns, size)`; record cards carry `[source: file | id: id]`, superseded tickets are down-ranked/`[SUPERSEDED]` unless history is asked, sticky entities from the router are injected, and `retrieve_relevant_data` returns a `RetrievalBundle` (text + citations); `get_relevant_data` stays the string API; [app/routers/chat.py](app/routers/chat.py) merges analytics + retrieval citations.
 - [app/routers/](app/routers) — one FastAPI `APIRouter` per feature area (`health`,
   `auth`, `product_basis`, `solutions`, `pdsolutions`, `pypcs`, `chat`), wired up in
   [app/main.py](app/main.py).

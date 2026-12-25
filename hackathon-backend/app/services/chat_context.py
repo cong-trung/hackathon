@@ -16,19 +16,19 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from datetime import datetime
 from pathlib import Path
 
 from app.config import DATA_DIR
 
 logger = logging.getLogger(__name__)
 
-SNAPSHOT_TTL_SECONDS = 600
 XRB_TTL_SECONDS = 3600
 MAX_SNAPSHOT_CHARS = 5200
 RETRY_AFTER_FAILURE_SECONDS = 60
 
 _lock = threading.Lock()
-_light: dict[str, object] = {"text": "", "at": 0.0}
+_light: dict[str, object] = {"text": "", "fingerprint": None}
 _xrb: dict[str, object] = {"text": "", "at": 0.0, "building": False, "missing": False}
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -50,6 +50,58 @@ def _rows(path: Path) -> Iterator[dict[str, str]]:
                 (key or "").lstrip("\ufeff").strip(): (value or "")
                 for key, value in row.items()
             }
+
+
+def _tracked_paths() -> list[Path]:
+    """CSV files the light snapshot reads; a stat change invalidates the cache."""
+    paths = [
+        DATA_DIR / "QualityMatrix" / "Settings" / "PYPCS_Modules.csv",
+        DATA_DIR / "GL-MQR" / "Solution.csv",
+        DATA_DIR / "View2" / "PYPCS_ActionItems.csv",
+        DATA_DIR / "QualityMatrix" / "PYPCS_Submissions.csv",
+        DATA_DIR / "View3" / "PYPCS_ProductActionDecisions.csv",
+    ]
+    paths.extend(sorted((DATA_DIR / "PdO").glob("ProductSolutionMatrix_*.csv")))
+    paths.extend(sorted((DATA_DIR / "TI").glob("*.csv")))
+    return paths
+
+
+def _light_fingerprint() -> tuple:
+    parts = []
+    for path in _tracked_paths():
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        parts.append((str(path), stat.st_mtime_ns, stat.st_size))
+    return tuple(parts)
+
+
+def _date_sort_key(value: str) -> tuple[int, str]:
+    """Sort key for create_date values; ISO first, then the app's mm/dd/yyyy form."""
+    head = (value or "").strip()[:10]
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y"):
+        try:
+            return (1, datetime.strptime(head, fmt).isoformat())
+        except ValueError:
+            continue
+    return (0, head)
+
+
+def _view3_status(raw: str) -> str:
+    value = (raw or "").strip()
+    if not value:
+        return "Pending"
+    folded = value.casefold()
+    if folded in {"y", "yes"}:
+        return "Yes"
+    if folded in {"n", "pending"}:
+        return "Pending"
+    if folded in {"n-reviewed", "nogo", "no go", "no-go"}:
+        return "NoGo"
+    if folded in {"na", "n/a"}:
+        return "NA"
+    return value
 
 
 def _counts(rows: Iterable[dict[str, str]], key: str, limit: int = 8) -> str:
@@ -149,18 +201,62 @@ def _submissions_section() -> str:
     rows = list(_rows(DATA_DIR / "QualityMatrix" / "PYPCS_Submissions.csv"))
     if not rows:
         return ""
+    submission_ids = {
+        (row.get("submission_id") or "").strip() for row in rows
+    } - {""}
+    superseded = {
+        (row.get("previous_id") or "").strip()
+        for row in rows
+        if (row.get("previous_id") or "").strip()
+    } & submission_ids
+    active = len(submission_ids - superseded)
     products = {
         (row.get("prodgroup3") or "").strip()
         for row in rows
         if (row.get("prodgroup3") or "").strip()
     }
-    summary = f"PYPCS submissions: {len(rows)} rows, {len(products)} distinct products"
+    summary = (
+        f"PYPCS submissions: {len(rows)} rows "
+        f"({active} active, {len(superseded)} superseded), "
+        f"{len(products)} distinct products"
+    )
     statuses = _counts(rows, "status", 6)
     if statuses:
         summary += f"; status: {statuses}"
     latest = max(((row.get("updated_at") or "").strip() for row in rows), default="")
     if latest:
         summary += f"; latest update: {latest}"
+    return summary + "."
+
+
+def _view3_section() -> str:
+    rows = list(_rows(DATA_DIR / "View3" / "PYPCS_ProductActionDecisions.csv"))
+    if not rows:
+        return ""
+    statuses = Counter(_view3_status(row.get("status", "")) for row in rows)
+    products = {
+        (row.get("product_key") or "").strip()
+        or (row.get("product_name") or "").strip()
+        for row in rows
+    } - {""}
+    summary = (
+        f"View 3 product action decisions: {len(rows)} rows, "
+        f"{len(products)} distinct products"
+    )
+    ordered = ", ".join(
+        f"{name}={statuses[name]}"
+        for name in ("Yes", "Pending", "NoGo", "NA")
+        if statuses[name]
+    )
+    if ordered:
+        summary += f"; status: {ordered} (blank reads as Pending)"
+    drafts = sum(
+        1
+        for row in rows
+        if (row.get("decision_state") or "").strip().casefold() == "draft"
+    )
+    if drafts:
+        summary += f"; draft: {drafts}"
     return summary + "."
 
 
@@ -184,16 +280,21 @@ def _build_xrb_summary() -> str:
             status[(row.get("excursion_status") or "").strip()] += 1
             kind[(row.get("excursion_type") or "").strip()] += 1
             module[(row.get("module_detected") or "").strip()] += 1
-            latest.append(
-                (
-                    (row.get("excursion_id") or "").strip(),
-                    _short(row.get("excursion_title"), 60),
-                    (row.get("excursion_status") or "").strip(),
-                    (row.get("module_detected") or "").strip(),
-                    (row.get("create_date") or "").strip()[:10],
-                )
+            candidate = (
+                (row.get("excursion_id") or "").strip(),
+                _short(row.get("excursion_title"), 60),
+                (row.get("excursion_status") or "").strip(),
+                (row.get("module_detected") or "").strip(),
+                (row.get("create_date") or "").strip()[:10],
             )
-            latest = latest[-5:]
+            if len(latest) < 5:
+                latest.append(candidate)
+            else:
+                oldest = min(latest, key=lambda item: _date_sort_key(item[4]))
+                if _date_sort_key(candidate[4]) > _date_sort_key(oldest[4]):
+                    latest.remove(oldest)
+                    latest.append(candidate)
+    latest.sort(key=lambda item: _date_sort_key(item[4]), reverse=True)
     lines = [f"XRB excursion cases ({path.name}): {total} rows."]
 
     def top(counter: Counter[str], limit: int = 8) -> str:
@@ -247,9 +348,9 @@ def _xrb_text() -> str:
 
 
 def _light_snapshot() -> str:
-    now = time.time()
+    fingerprint = _light_fingerprint()
     with _lock:
-        if _light["text"] and now - float(_light["at"] or 0.0) < SNAPSHOT_TTL_SECONDS:
+        if _light["text"] and _light["fingerprint"] == fingerprint:
             return str(_light["text"])
     builders = (
         _modules_section,
@@ -258,6 +359,7 @@ def _light_snapshot() -> str:
         _pdo_section,
         _action_items_section,
         _submissions_section,
+        _view3_section,
     )
     parts = []
     for builder in builders:
@@ -270,7 +372,7 @@ def _light_snapshot() -> str:
     built = "\n".join(f"- {part}" for part in parts)
     with _lock:
         _light["text"] = built
-        _light["at"] = now
+        _light["fingerprint"] = fingerprint
     return built
 
 

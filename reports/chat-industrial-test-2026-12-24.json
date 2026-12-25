@@ -1,0 +1,113 @@
+{
+  "environment": {
+    "generated_at": "2026-12-24T08:12:09+00:00",
+    "python": "3.14.3",
+    "model": "deepseek-v4.1-flash",
+    "data_dir": "C:\\Coding\\Soucre code\\TheMatrix\\hackathon-backend\\data",
+    "submissions": 111,
+    "action_items": 57,
+    "solutions": 135,
+    "queries": 12
+  },
+  "chat_pytest": {
+    "passed": true,
+    "summary": "96 passed in 2.14s",
+    "seconds": 2.9
+  },
+  "retrieval_benchmark": {
+    "queries": 12,
+    "iterations": 8,
+    "cold_stats": {
+      "n": 12,
+      "min_ms": 2.36,
+      "p50_ms": 64.23,
+      "p95_ms": 95.62,
+      "max_ms": 447.16,
+      "mean_ms": 86.65
+    },
+    "warm_stats": {
+      "n": 96,
+      "min_ms": 0.04,
+      "p50_ms": 0.39,
+      "p95_ms": 1.6,
+      "max_ms": 21.86,
+      "mean_ms": 0.69
+    }
+  },
+  "concurrency": {
+    "workers": 8,
+    "calls": 240,
+    "errors": 0,
+    "error_samples": [],
+    "seconds": 0.18,
+    "throughput_per_s": 1353.0,
+    "latency_stats": {
+      "n": 240,
+      "min_ms": 0.04,
+      "p50_ms": 2.92,
+      "p95_ms": 15.73,
+      "max_ms": 28.45,
+      "mean_ms": 5.55
+    }
+  },
+  "boundary_latency": {
+    "stats": {
+      "n": 100,
+      "min_ms": 0.74,
+      "p50_ms": 1.29,
+      "p95_ms": 1.78,
+      "max_ms": 2.55,
+      "mean_ms": 1.27
+    },
+    "intents": [
+      "mutation_redirect",
+      "out_of_scope"
+    ],
+    "under_50ms": true
+  },
+  "freshness": {
+    "retrieval_before_has_draft": true,
+    "retrieval_after_has_final": true,
+    "analytics_before_final_count": true,
+    "analytics_after_final_count": true,
+    "passed": true
+  },
+  "security": {
+    "fence_balanced": true,
+    "fence_escape_sanitised": true,
+    "injection_question_router": {
+      "intent": "out_of_scope",
+      "blocked": true
+    },
+    "mutation_blocked": true,
+    "validation": {
+      "empty_message_rejected": true,
+      "long_message_ok": true
+    },
+    "weird_history_ok": true,
+    "unicode_ok": true,
+    "long_message_retrieval_ms": 2.4,
+    "unknown_id_zero_rows": true
+  },
+  "citations": {
+    "queries_checked": 12,
+    "max_citations": 7,
+    "duplicate_keys": 0,
+    "cap_ok": true,
+    "merge_dedupes_alias_sources": true
+  },
+  "telemetry": {
+    "turns": 2,
+    "fallback_rate_pct": 50.0,
+    "passed": true
+  },
+  "live_eval": {
+    "passed": true,
+    "total": 11,
+    "passed_cases": 11,
+    "pass_rate": 1.0,
+    "p50_latency_ms": 2346,
+    "max_latency_ms": 7169,
+    "seconds": 29.9
+  }
+}

@@ -69,7 +69,7 @@ Screenshots are in `screenshots/` and referenced from the tab files.
 | Product Info / PYPCS | 17 -> 10 -> 09 -> 02 | `PYPCSMatrixTab.jsx`, `pypcsSubmissionsApi.js`, `app/routers/pypcs.py`, `services/pypcs_service.py`, `me_review.py` |
 | Actionable Items / View 2 | 18 -> 08 -> 09 | `ActionableItemsPage.jsx`, `pypcsActionItemsApi.js`, `View2/PYPCS_ActionItems.csv` |
 | Quality Product Matrix / View 3 | 19 -> 09 -> 03 | `QualityProductMatrixPage.jsx`, `productActionMatrixApi.js`, `routers/product_action_matrix.py`, `services/product_action_matrix_service.py` |
-| Chat / SOPMOD | 20 -> 01 -> 03 | `ChatBotPage.jsx`, `chatApi.js`, `routes/api/chat.js`, `routers/chat.py`, `services/chat_*.py` |
+| Chat / SOPMOD | 20 -> 01 -> 03 | `ChatBotPage.jsx`, `chatApi.js`, `chatService.js`, `routes/api/chat.js`, `routers/chat.py`, `services/chat_*.py`, `tests/test_chat_*.py` |
 | Auth, roles, Users tab | 08 -> 16 or 15 | `UsersPage.jsx`, `WatchesTab.jsx`, `EntityHistorySheet.jsx`, `adminApi.js`, `authApi.js`, `routers/admin.py`, `routers/auth.py`, `auth.py`, `services/change_watch.py` |
 | Mail, notifications, history | 12 -> MAIL_SETUP_FOR_IT.md | `services/notification_service.py`, `change_log.py`, `submission_history.py`, `due_reminder_service.py` |
 | TI / PdO / GL-MQR APIs | 21 -> 13 | `routes/api/{ti,pdo,glMqr}.js`, `routers/{product_basis,solutions,pdsolutions}.py` |
@@ -104,6 +104,6 @@ the template headings.
 
 - [MAIL_SETUP_FOR_IT.md](MAIL_SETUP_FOR_IT.md): SMTP relay configuration for IT/ops.
 - [TEMPLATE.md](TEMPLATE.md): the paper template for new numbered files.
-- [../share/README.md](../share/README.md): shareable onboarding deck package ("How to Use the New System": 20-slide pptx from the Intel dark template, PDF, build script, zip).
+- [../share/README.md](../share/README.md): shareable deck packages from the Intel dark template — the 20-slide onboarding deck ("How to Use the New System") with refreshed Intel Light UI captures (2026-12-25), PDF, build script, zip, and the 5-slide project status summary (`Quality-Matrix-Project-Status.pptx`: features, completion status, future plan).
 - `screenshots/`: UI captures 01-30 referenced by tab files.
 - `archive/`: frozen legacy dumps (`USER_GUIDE`, `ARCHITECTURE`, `API_ENDPOINTS`, `DATA_MODEL`).

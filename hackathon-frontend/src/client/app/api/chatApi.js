@@ -9,7 +9,10 @@ export const chatApi = apiSlice.injectEndpoints({
                 body: { message, history },
             }),
         }),
+        getChatHealth: builder.query({
+            query: () => '/chat/health',
+        }),
     }),
 });
 
-export const { useSendChatMessageMutation } = chatApi;
+export const { useSendChatMessageMutation, useGetChatHealthQuery } = chatApi;
